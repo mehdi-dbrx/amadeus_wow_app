@@ -1,73 +1,206 @@
-# Welcome to your Lovable project
+# Amadeus Flight Operations Dashboard
 
-## Project info
+A real-time flight operations dashboard built with React, TypeScript, and Shadcn-ui, deployed on Databricks Apps.
 
-**URL**: https://lovable.dev/projects/c5a4b0fd-9279-480c-bad5-e8eebd3df285
+## Features
 
-## How can I edit this code?
+- 📊 Real-time flight data from Databricks SQL
+- 📅 Interactive date picker with flight filtering
+- 🎨 Modern UI with Tailwind CSS and Shadcn-ui
+- 🚀 Deployed as a Databricks App
 
-There are several ways of editing your application.
+## Technologies
 
-**Use Lovable**
+- **Frontend**: React, TypeScript, Vite
+- **UI Components**: Shadcn-ui, Tailwind CSS
+- **Backend**: Express.js (Node.js)
+- **Data Source**: Databricks SQL Warehouse
+- **Deployment**: Databricks Apps
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/c5a4b0fd-9279-480c-bad5-e8eebd3df285) and start prompting.
+## Local Development
 
-Changes made via Lovable will be committed automatically to this repo.
+### Prerequisites
 
-**Use your preferred IDE**
+- Node.js & npm - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
+- Databricks account with access to SQL Warehouse
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
+### Setup
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
+# Clone the repository
 git clone <YOUR_GIT_URL>
+cd amadeus
 
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
+# Install dependencies
+npm install
 
-# Step 3: Install the necessary dependencies.
-npm i
+# Configure Databricks connection
+cp app.yaml.template app.yaml
+# Edit app.yaml with your credentials:
+# - DATABRICKS_HOST: Your Databricks workspace URL
+# - DATABRICKS_TOKEN: Your personal access token
+# - SQL_WAREHOUSE_ID: Your SQL warehouse ID
 
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
+# Build the frontend
+npm run build
+
+# Start the development server
+npm start
 ```
 
-**Edit a file directly in GitHub**
+The app will be available at `http://localhost:8000`
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+## Deployment to Databricks Apps
 
-**Use GitHub Codespaces**
+### Prerequisites
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+1. **Databricks CLI** installed and configured
+   ```sh
+   # Install Databricks CLI
+   pip install databricks-cli
+   
+   # Authenticate
+   databricks auth login --host https://your-workspace.cloud.databricks.com --profile <profile-name>
+   ```
 
-## What technologies are used for this project?
+2. **Databricks SQL Warehouse** with access to flight data table
 
-This project is built with:
+### Deployment Steps
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+1. **Update Configuration**
+   ```sh
+   cp app.yaml.template app.yaml
+   ```
+   
+   Edit `app.yaml` with your Databricks credentials:
+   - `DATABRICKS_HOST`: Your workspace URL (e.g., `https://e2-demo-field-eng.cloud.databricks.com`)
+   - `DATABRICKS_TOKEN`: Your Databricks personal access token
+   - `SQL_WAREHOUSE_ID`: Your SQL warehouse ID
+   - `SERVING_ENDPOINT`: (Optional) Your serving endpoint name
 
-## How can I deploy this project?
+2. **Build the Application**
+   ```sh
+   npm run build
+   ```
 
-Simply open [Lovable](https://lovable.dev/projects/c5a4b0fd-9279-480c-bad5-e8eebd3df285) and click on Share -> Publish.
+3. **Prepare Deployment Package**
+   ```sh
+   # Create deployment directory
+   mkdir -p deploy
+   
+   # Copy necessary files
+   cp app.yaml deploy/
+   cp index.cjs deploy/
+   cp -r dist deploy/
+   
+   # Create minimal package.json for production
+   cat > deploy/package.json << 'EOF'
+   {
+     "name": "amadeus-app",
+     "version": "1.0.0",
+     "dependencies": {
+       "express": "^4.18.2",
+       "cors": "^2.8.5",
+       "axios": "^1.6.0",
+       "js-yaml": "^4.1.0"
+     }
+   }
+   EOF
+   ```
 
-## Can I connect a custom domain to my Lovable project?
+4. **Upload to Databricks Workspace**
+   ```sh
+   # Create workspace directory
+   databricks workspace mkdirs /Workspace/Users/<your-email>/apps/amadeus --profile <profile-name>
+   
+   # Upload deployment files
+   databricks workspace import_dir deploy /Workspace/Users/<your-email>/apps/amadeus --profile <profile-name> --overwrite
+   ```
 
-Yes, you can!
+5. **Deploy the App**
+   ```sh
+   # Create and deploy the app
+   databricks apps create amadeus --profile <profile-name>
+   databricks apps deploy amadeus \
+     --source-code-path /Workspace/Users/<your-email>/apps/amadeus \
+     --profile <profile-name>
+   ```
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+6. **Check App Status**
+   ```sh
+   databricks apps get amadeus --profile <profile-name>
+   ```
 
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+### Update Existing Deployment
+
+```sh
+# Build latest changes
+npm run build
+
+# Update deployment package
+cp -r dist deploy/
+cp index.cjs deploy/
+cp app.yaml deploy/
+
+# Sync to workspace
+databricks workspace import_dir deploy /Workspace/Users/<your-email>/apps/amadeus --profile <profile-name> --overwrite
+
+# Redeploy
+databricks apps deploy amadeus \
+  --source-code-path /Workspace/Users/<your-email>/apps/amadeus \
+  --profile <profile-name>
+```
+
+## Project Structure
+
+```
+amadeus/
+├── src/                    # React frontend source
+│   ├── components/         # UI components
+│   ├── pages/             # Page components
+│   └── lib/               # Utilities
+├── dist/                  # Built frontend (generated)
+├── index.cjs              # Express server
+├── app.yaml              # Databricks app config (gitignored)
+├── app.yaml.template     # Template for app.yaml
+└── package.json          # Dependencies
+```
+
+## API Endpoints
+
+- `GET /api/flights?date=YYYY-MM-DD` - Fetch flights for a specific date
+- `GET /api/health` - Health check endpoint
+- `POST /api/chat` - Chat proxy endpoint (if configured)
+
+## Environment Variables
+
+Set in `app.yaml`:
+
+- `DATABRICKS_HOST` - Your Databricks workspace URL
+- `DATABRICKS_TOKEN` - Personal access token
+- `SQL_WAREHOUSE_ID` - SQL warehouse ID for queries
+- `SERVING_ENDPOINT` - (Optional) Model serving endpoint
+
+## Security Notes
+
+⚠️ **Important**: Never commit `app.yaml` to version control as it contains sensitive credentials. The file is gitignored by default.
+
+## Troubleshooting
+
+### App fails to start
+- Check logs: Navigate to the app in Databricks UI and view logs
+- Verify all environment variables in `app.yaml` are correct
+- Ensure SQL warehouse ID is valid and accessible
+
+### No data appears
+- Check that the SQL table exists and has data
+- Verify SQL warehouse permissions
+- Check date range - data is available from Oct 5-7, 2025
+
+### Build fails
+- Run `npm install` to ensure all dependencies are installed
+- Check Node.js version (requires Node 18+)
+
+## License
+
+MIT

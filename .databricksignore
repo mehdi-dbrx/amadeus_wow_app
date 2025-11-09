@@ -1,0 +1,58 @@
+# Files and directories to exclude from Databricks deployment
+
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Testing
+coverage/
+*.test.ts
+*.test.tsx
+*.spec.ts
+*.spec.tsx
+
+# Development
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Source files (already built in dist/)
+src/
+
+# Build tools config (not needed at runtime)
+vite.config.ts
+tsconfig*.json
+postcss.config.js
+tailwind.config.ts
+eslint.config.js
+components.json
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# Documentation
+README.md
+DEPLOYMENT.md
+setup.sh
+
+# Misc
+.DS_Store
+*.log
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Keep these files for deployment:
+# - app.yaml (required)
+# - index.js (required)
+# - package.json (required)
+# - package-lock.json (recommended)
+# - dist/ (required - built app)
+# - public/ (optional - if needed)
+

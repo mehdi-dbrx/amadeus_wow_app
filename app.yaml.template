@@ -1,0 +1,10 @@
+command: ["node", "index.cjs"]
+env:
+  - name: DATABRICKS_HOST
+    value: "your-databricks-workspace-url"
+  - name: DATABRICKS_TOKEN
+    value: "your-databricks-token"
+  - name: SERVING_ENDPOINT
+    value: "your-serving-endpoint-name"
+  - name: SQL_WAREHOUSE_ID
+    value: "your-sql-warehouse-id"

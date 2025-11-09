@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Databricks credentials
+app.yaml
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

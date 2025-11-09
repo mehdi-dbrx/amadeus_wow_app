@@ -7,6 +7,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { useState, useEffect } from "react";
+import { format } from "date-fns";
 
 interface Flight {
   flightNo: string;
@@ -17,86 +19,39 @@ interface Flight {
   eta: string;
   aircraftType: string;
   status: string;
-  paxImpacted: string;
-  paxRecovered: string;
+  paxImpacted: number | string;
+  paxRecovered: number | string;
 }
 
-const flights: Flight[] = [
-  {
-    flightNo: "IA 191",
-    route: "CDG-AMS",
-    std: "06:00",
-    etd: "06:00",
-    sta: "07:15",
-    eta: "07:15",
-    aircraftType: "A320",
-    status: "ARRIVED",
-    paxImpacted: "-",
-    paxRecovered: "-",
-  },
-  {
-    flightNo: "IA 101",
-    route: "CDG-LHR",
-    std: "06:30",
-    etd: "07:15",
-    sta: "07:00",
-    eta: "07:45",
-    aircraftType: "A321",
-    status: "ARRIVED",
-    paxImpacted: "-",
-    paxRecovered: "-",
-  },
-  {
-    flightNo: "IA 121",
-    route: "ORY-BCN",
-    std: "06:45",
-    etd: "08:00",
-    sta: "08:30",
-    eta: "09:45",
-    aircraftType: "737-800",
-    status: "ARRIVED",
-    paxImpacted: "-",
-    paxRecovered: "-",
-  },
-  {
-    flightNo: "IA 111",
-    route: "CDG-FRA",
-    std: "07:00",
-    etd: "07:00",
-    sta: "08:15",
-    eta: "08:15",
-    aircraftType: "A320",
-    status: "ARRIVED",
-    paxImpacted: "-",
-    paxRecovered: "-",
-  },
-  {
-    flightNo: "IA 131",
-    route: "LYS-FCO",
-    std: "07:30",
-    etd: "07:30",
-    sta: "09:00",
-    eta: "09:00",
-    aircraftType: "A320",
-    status: "ARRIVED",
-    paxImpacted: "-",
-    paxRecovered: "-",
-  },
-  {
-    flightNo: "IA 201",
-    route: "ORY-LIS",
-    std: "07:45",
-    etd: "07:45",
-    sta: "09:30",
-    eta: "09:30",
-    aircraftType: "737-800",
-    status: "ARRIVED",
-    paxImpacted: "-",
-    paxRecovered: "-",
-  },
-];
+interface FlightTableProps {
+  selectedDate: Date;
+}
 
-export function FlightTable() {
+export const FlightTable = ({ selectedDate }: FlightTableProps) => {
+  const [flights, setFlights] = useState<Flight[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    const dateStr = format(selectedDate, 'yyyy-MM-dd');
+    console.log('FlightTable fetching for date:', dateStr);
+    fetch(`/api/flights?date=${dateStr}`)
+      .then(res => res.json())
+      .then(data => {
+        console.log('Received flights:', data.length);
+        setFlights(data);
+        setLoading(false);
+      })
+      .catch(err => {
+        console.error('Error fetching flights:', err);
+        setLoading(false);
+      });
+  }, [selectedDate]);
+
+  if (loading) {
+    return <div className="text-center p-8">Loading flights...</div>;
+  }
+
   return (
     <div className="rounded-lg border border-border bg-card">
       <Table>
@@ -149,4 +104,4 @@ export function FlightTable() {
       </Table>
     </div>
   );
-}
+};

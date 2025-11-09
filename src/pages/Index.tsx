@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { BarChart3, Filter, Search } from "lucide-react";
+import { BarChart3, Filter, Search, Calendar as CalendarIcon } from "lucide-react";
 import { CircularProgress } from "@/components/CircularProgress";
 import { FlightTable } from "@/components/FlightTable";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { format } from "date-fns";
 import {
   Select,
   SelectContent,
@@ -15,6 +18,7 @@ import {
 
 const Index = () => {
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date('2025-10-05')); // Default to date with data
   const currentDate = new Date();
   const dateString = currentDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -157,6 +161,24 @@ const Index = () => {
 
         {/* Table Controls */}
         <div className="mb-4 flex items-center gap-3">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="gap-2">
+                <CalendarIcon className="h-4 w-4" />
+                {format(selectedDate, "PPP")}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="start">
+              <Calendar
+                mode="single"
+                selected={selectedDate}
+                onSelect={(date) => date && setSelectedDate(date)}
+                disabled={(date) => date > new Date('2025-10-07')}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
+          
           <span className="text-sm text-muted-foreground">Show</span>
           <Select defaultValue="50">
             <SelectTrigger className="w-20">
@@ -175,7 +197,7 @@ const Index = () => {
         </div>
 
         {/* Flight Table */}
-        <FlightTable />
+        <FlightTable selectedDate={selectedDate} />
       </main>
 
       {/* Notification Center */}
