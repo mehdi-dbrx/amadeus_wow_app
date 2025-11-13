@@ -1,4 +1,4 @@
-import { BarChart3, Users, Settings, UserCheck, Shield, ChevronLeft } from "lucide-react";
+import { BarChart3, Users, Settings, UserCheck, Shield, ChevronLeft, ChevronRight } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { useLocation } from "react-router-dom";
 import {
@@ -9,8 +9,11 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarHeader,
+  SidebarFooter,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Button } from "@/components/ui/button";
 
 const roles = [
   {
@@ -48,24 +51,37 @@ const roles = [
 ];
 
 export function AppSidebar() {
-  const { open } = useSidebar();
+  const { open, toggleSidebar } = useSidebar();
   const location = useLocation();
 
   const isActive = (path: string) => location.pathname === path;
 
   return (
-    <Sidebar className={open ? "w-64" : "w-16"} collapsible="icon">
-      <SidebarContent className="bg-sidebar-background">
-        <div className="p-4 border-b border-sidebar-border">
-          <div className="flex items-center justify-between">
-            {open && (
-              <div>
-                <h2 className="text-sm font-semibold text-sidebar-foreground">User Roles</h2>
-                <p className="text-xs text-muted-foreground">Select your operational role</p>
-              </div>
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="border-b border-sidebar-border">
+        <div className="flex items-center justify-between gap-2 p-4">
+          {open && (
+            <div className="flex-1 min-w-0">
+              <h2 className="text-sm font-semibold text-sidebar-foreground">User Roles</h2>
+              <p className="text-xs text-muted-foreground">Select your operational role</p>
+            </div>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleSidebar}
+            className="h-8 w-8 shrink-0 hover:bg-sidebar-accent"
+            aria-label={open ? "Collapse sidebar" : "Expand sidebar"}
+          >
+            {open ? (
+              <ChevronLeft className="h-4 w-4" />
+            ) : (
+              <ChevronRight className="h-4 w-4" />
             )}
-          </div>
+          </Button>
         </div>
+      </SidebarHeader>
+      <SidebarContent className="bg-sidebar-background">
 
         <SidebarGroup>
           <SidebarGroupContent>

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Amadeus MCP Server</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        background: 'hsl(0, 0%, 98%)',
+                        foreground: 'hsl(220, 15%, 20%)',
+                        card: 'hsl(0, 0%, 100%)',
+                        'card-foreground': 'hsl(220, 15%, 20%)',
+                        primary: 'hsl(210, 80%, 56%)',
+                        'primary-foreground': 'hsl(0, 0%, 100%)',
+                        secondary: 'hsl(210, 20%, 96%)',
+                        'secondary-foreground': 'hsl(220, 15%, 25%)',
+                        muted: 'hsl(210, 15%, 95%)',
+                        'muted-foreground': 'hsl(220, 10%, 50%)',
+                        accent: 'hsl(210, 15%, 93%)',
+                        'accent-foreground': 'hsl(220, 15%, 25%)',
+                        destructive: 'hsl(0, 72%, 51%)',
+                        'destructive-foreground': 'hsl(0, 0%, 100%)',
+                        border: 'hsl(220, 13%, 88%)',
+                        input: 'hsl(220, 13%, 88%)',
+                        ring: 'hsl(210, 80%, 56%)',
+                    },
+                    borderRadius: {
+                        DEFAULT: '0.5rem',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: hsl(0, 0%, 98%);
+            color: hsl(220, 15%, 20%);
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-background">
+    <!-- Header -->
+    <header class="sticky top-0 z-50 border-b border-border bg-card px-8 py-4 shadow-sm">
+        <div class="flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <div class="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center">
+                    <svg class="h-6 w-6 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-bold text-foreground">Amadeus MCP Server</h1>
+                    <p class="text-sm text-muted-foreground">Model Context Protocol Server - Available Tools</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div id="status" class="flex items-center gap-2">
+                    <div class="h-2 w-2 rounded-full bg-green-500 animate-pulse"></div>
+                    <span class="text-sm text-muted-foreground">Server Online</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="px-8 py-6">
+        <div class="sticky top-[88px] z-40 mb-6 flex items-center gap-3 bg-background pb-4 pt-2">
+            <div class="h-10 w-10 rounded bg-primary/10 flex items-center justify-center">
+                <svg class="h-5 w-5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                </svg>
+            </div>
+            <h2 class="text-xl font-bold text-foreground">AVAILABLE MCP TOOLS</h2>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loading" class="flex items-center justify-center py-12">
+            <div class="flex flex-col items-center gap-4">
+                <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent"></div>
+                <p class="text-sm text-muted-foreground">Loading tools...</p>
+            </div>
+        </div>
+
+        <!-- Error State -->
+        <div id="error" class="hidden rounded-lg border border-destructive/50 bg-destructive/10 p-4 mb-6">
+            <div class="flex items-center gap-2">
+                <svg class="h-5 w-5 text-destructive" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+                <p class="text-sm font-medium text-destructive" id="error-message"></p>
+            </div>
+        </div>
+
+        <!-- Tools Table -->
+        <div id="tools-container" class="hidden">
+            <div class="rounded-lg border border-border bg-card shadow-sm">
+                <div class="overflow-x-auto">
+                    <table class="w-full">
+                        <thead class="bg-muted/50 border-b border-border">
+                            <tr>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-foreground">Tool Name</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-foreground">Description</th>
+                                <th class="px-6 py-4 text-left text-sm font-semibold text-foreground">Parameters</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tools-tbody" class="divide-y divide-border">
+                            <!-- Tools will be inserted here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Empty State -->
+        <div id="empty" class="hidden rounded-lg border border-border bg-card p-12 text-center">
+            <svg class="mx-auto h-12 w-12 text-muted-foreground mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path>
+            </svg>
+            <p class="text-lg font-medium text-foreground mb-2">No tools available</p>
+            <p class="text-sm text-muted-foreground">The MCP server has no registered tools.</p>
+        </div>
+    </main>
+
+    <script>
+        async function fetchTools() {
+            try {
+                const response = await fetch('/api/tools');
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const data = await response.json();
+                return data.tools || [];
+            } catch (error) {
+                console.error('Error fetching tools:', error);
+                throw error;
+            }
+        }
+
+        function formatParameters(inputSchema) {
+            if (!inputSchema || !inputSchema.properties) {
+                return 'None';
+            }
+
+            const params = Object.entries(inputSchema.properties).map(([name, schema]) => {
+                const type = schema.type || 'unknown';
+                const required = inputSchema.required?.includes(name);
+                const desc = schema.description || '';
+                return `<div class="mb-2">
+                    <span class="font-medium text-foreground">${name}</span>
+                    <span class="text-xs text-muted-foreground ml-2">(${type}${required ? ', required' : ', optional'})</span>
+                    ${desc ? `<div class="text-xs text-muted-foreground mt-1">${desc}</div>` : ''}
+                </div>`;
+            }).join('');
+
+            return params || 'None';
+        }
+
+        function renderTools(tools) {
+            const tbody = document.getElementById('tools-tbody');
+            const loading = document.getElementById('loading');
+            const toolsContainer = document.getElementById('tools-container');
+            const empty = document.getElementById('empty');
+            const error = document.getElementById('error');
+
+            loading.classList.add('hidden');
+            error.classList.add('hidden');
+
+            if (tools.length === 0) {
+                empty.classList.remove('hidden');
+                return;
+            }
+
+            toolsContainer.classList.remove('hidden');
+            tbody.innerHTML = tools.map((tool, index) => `
+                <tr class="hover:bg-muted/50 transition-colors ${index % 2 === 0 ? 'bg-card' : 'bg-muted/20'}">
+                    <td class="px-6 py-4">
+                        <div class="flex items-center gap-2">
+                            <div class="h-8 w-8 rounded bg-primary/10 flex items-center justify-center">
+                                <svg class="h-4 w-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                                </svg>
+                            </div>
+                            <span class="font-semibold text-foreground">${tool.name}</span>
+                        </div>
+                    </td>
+                    <td class="px-6 py-4">
+                        <p class="text-sm text-foreground">${tool.description || 'No description available'}</p>
+                    </td>
+                    <td class="px-6 py-4">
+                        <div class="text-sm">${formatParameters(tool.inputSchema)}</div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function showError(message) {
+            const loading = document.getElementById('loading');
+            const error = document.getElementById('error');
+            const errorMessage = document.getElementById('error-message');
+            
+            loading.classList.add('hidden');
+            error.classList.remove('hidden');
+            errorMessage.textContent = message;
+        }
+
+        // Load tools on page load
+        window.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const tools = await fetchTools();
+                renderTools(tools);
+            } catch (error) {
+                showError(`Failed to load tools: ${error.message}`);
+            }
+        });
+    </script>
+</body>
+</html>
+

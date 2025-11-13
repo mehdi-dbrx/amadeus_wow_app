@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { BarChart3, Filter, Search, Calendar as CalendarIcon } from "lucide-react";
 import { CircularProgress } from "@/components/CircularProgress";
 import { FlightTable } from "@/components/FlightTable";
+import { EventsTable } from "@/components/EventsTable";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,10 +16,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination";
 
 const Index = () => {
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date('2025-10-05')); // Default to date with data
+  const [viewType, setViewType] = useState<'flights' | 'events'>('flights');
+  const [notificationCount, setNotificationCount] = useState(0);
+  const [flightCount, setFlightCount] = useState(0);
+  const [eventCount, setEventCount] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
+  const [currentPage, setCurrentPage] = useState(1);
   const currentDate = new Date();
   const dateString = currentDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -32,6 +46,24 @@ const Index = () => {
     second: "2-digit",
     hour12: false,
   });
+
+  // Fetch notification count
+  useEffect(() => {
+    const targetDate = '2025-10-05';
+    fetch(`/api/events?date=${targetDate}`)
+      .then(res => res.json())
+      .then(data => {
+        setNotificationCount(data.length);
+      })
+      .catch(err => {
+        console.error('Error fetching notification count:', err);
+      });
+  }, []);
+
+  // Reset counts when switching view types
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [viewType, selectedDate]);
 
   return (
     <div className="min-h-screen bg-background">
@@ -56,33 +88,9 @@ const Index = () => {
               <Users className="h-4 w-4" />
               Garv
               <Badge variant="destructive" className="ml-1 h-5 w-5 rounded-full p-0 flex items-center justify-center">
-                2
+                {notificationCount}
               </Badge>
             </Button>
-            
-            {/* Agent Mode Selector */}
-            <div className="flex items-center gap-4 border-l border-border pl-6">
-              <div>
-                <div className="text-sm font-semibold text-muted-foreground mb-1">Agent Mode</div>
-                <div className="flex items-center gap-2">
-                  <span className="text-primary text-sm font-semibold">% Assisted</span>
-                  <div className="h-2 w-2 rounded-full bg-success animate-pulse" />
-                </div>
-                <div className="text-xs text-muted-foreground mt-1">
-                  AI recommends and prepares actions for human approval.
-                </div>
-              </div>
-              <Select defaultValue="assisted">
-                <SelectTrigger className="w-[320px] border-2 border-primary/30 bg-background">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="manual">Manual - Full human control</SelectItem>
-                  <SelectItem value="assisted">Assisted - AI suggestions with approval</SelectItem>
-                  <SelectItem value="auto">Automatic - AI decisions</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
 
             <div className="text-right border-l border-border pl-6">
               <p className="text-lg font-bold text-foreground">{timeString}</p>
@@ -161,6 +169,16 @@ const Index = () => {
 
         {/* Table Controls */}
         <div className="mb-4 flex items-center gap-3">
+          <Select value={viewType} onValueChange={(value) => setViewType(value as 'flights' | 'events')}>
+            <SelectTrigger className="w-32">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="flights">Flights</SelectItem>
+              <SelectItem value="events">Events</SelectItem>
+            </SelectContent>
+          </Select>
+          
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" className="gap-2">
@@ -180,7 +198,7 @@ const Index = () => {
           </Popover>
           
           <span className="text-sm text-muted-foreground">Show</span>
-          <Select defaultValue="50">
+          <Select value={pageSize.toString()} onValueChange={(value) => { setPageSize(Number(value)); setCurrentPage(1); }}>
             <SelectTrigger className="w-20">
               <SelectValue />
             </SelectTrigger>
@@ -192,12 +210,73 @@ const Index = () => {
             </SelectContent>
           </Select>
           <span className="text-sm text-muted-foreground">
-            entries · Showing 1 to 50 of 120 flights
+            entries · Showing {(() => {
+              const total = viewType === 'flights' ? flightCount : eventCount;
+              const start = total === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+              const end = Math.min(currentPage * pageSize, total);
+              return total === 0 ? `0 ${viewType}` : `${start} to ${end} of ${total} ${viewType}`;
+            })()}
           </span>
         </div>
 
-        {/* Flight Table */}
-        <FlightTable selectedDate={selectedDate} />
+        {/* Data Table */}
+        {viewType === 'flights' ? (
+          <FlightTable 
+            selectedDate={selectedDate} 
+            onCountChange={setFlightCount}
+            pageSize={pageSize}
+            currentPage={currentPage}
+          />
+        ) : (
+          <EventsTable 
+            selectedDate={selectedDate} 
+            onCountChange={setEventCount}
+            pageSize={pageSize}
+            currentPage={currentPage}
+          />
+        )}
+
+        {/* Pagination Controls */}
+        {(() => {
+          const total = viewType === 'flights' ? flightCount : eventCount;
+          const totalPages = Math.ceil(total / pageSize);
+          
+          if (totalPages <= 1) return null;
+          
+          return (
+            <div className="mt-6 flex items-center justify-center">
+              <Pagination>
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious 
+                      href="#"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (currentPage > 1) setCurrentPage(prev => prev - 1);
+                      }}
+                      className={currentPage === 1 ? "pointer-events-none opacity-50" : "cursor-pointer"}
+                    />
+                  </PaginationItem>
+                  <PaginationItem>
+                    <span className="text-sm text-muted-foreground px-4">
+                      Page {currentPage} of {totalPages}
+                    </span>
+                  </PaginationItem>
+                  <PaginationItem>
+                    <PaginationNext 
+                      href="#"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (currentPage < totalPages) setCurrentPage(prev => prev + 1);
+                      }}
+                      className={currentPage === totalPages ? "pointer-events-none opacity-50" : "cursor-pointer"}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
+            </div>
+          );
+        })()}
       </main>
 
       {/* Notification Center */}

@@ -1,0 +1,12 @@
+command: ["uv", "run", "amadeus-mcp-server"]
+env:
+  - name: PORT
+    value: "9000"
+  - name: HOST
+    value: "0.0.0.0"
+  - name: DATABRICKS_HOST
+    value: "your-databricks-workspace-url"
+  - name: DATABRICKS_TOKEN
+    value: "your-databricks-token"
+  - name: SQL_WAREHOUSE_ID
+    value: "your-sql-warehouse-id"
