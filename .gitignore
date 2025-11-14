@@ -30,3 +30,4 @@ app.yaml
 create_mitigation_table.js
 load_iata_table.js
 test_iata_join.js
+create_impact_table.js
