@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { X, AlertTriangle, CheckCircle, MessageSquare, Sparkles } from "lucide-react";
+import { format } from "date-fns";
+import { X, AlertTriangle, CheckCircle, MessageSquare, Sparkles, Database } from "lucide-react";
+import ReactMarkdown from "react-markdown";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -16,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 interface NotificationCenterProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  selectedDate: Date;
 }
 
 interface Event {
@@ -52,8 +55,22 @@ interface ImpactData {
   affected_flights?: AffectedFlight[];
 }
 
-export function NotificationCenter({ open, onOpenChange }: NotificationCenterProps) {
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp?: Date;
+}
+
+export function NotificationCenter({ open, onOpenChange, selectedDate }: NotificationCenterProps) {
   const [chatMessage, setChatMessage] = useState("");
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
+    {
+      role: 'assistant',
+      content: 'Hello! I am your Garv AI Ops Advisor. I can help you with operational queries, impact analysis, and decision support. How can I assist you today?',
+      timestamp: new Date()
+    }
+  ]);
+  const [isChatLoading, setIsChatLoading] = useState(false);
   const [agentMode, setAgentMode] = useState("assisted");
   const [events, setEvents] = useState<Event[]>([]);
   const [impactData, setImpactData] = useState<Record<number, ImpactData>>({});
@@ -85,12 +102,150 @@ export function NotificationCenter({ open, onOpenChange }: NotificationCenterPro
     });
   };
 
+  const gatherApplicationContext = async (): Promise<string> => {
+    try {
+      const targetDate = '2025-10-05'; // Use the same date as events
+      const contextParts: string[] = [];
+      
+      // Get flights data
+      const flightsResponse = await fetch(`/api/flights?date=${targetDate}`);
+      if (flightsResponse.ok) {
+        const flights = await flightsResponse.json();
+        contextParts.push(`## Current Flight Operations (${targetDate})`);
+        contextParts.push(`Total flights: ${flights.length}`);
+        if (flights.length > 0) {
+          const sampleFlights = flights.slice(0, 10).map((f: any) => 
+            `- ${f.flightNo}: ${f.route} | Status: ${f.status} | PAX: ${f.paxImpacted} | STD: ${f.std} ETD: ${f.etd}`
+          ).join('\n');
+          contextParts.push(`Sample flights:\n${sampleFlights}`);
+          if (flights.length > 10) {
+            contextParts.push(`... and ${flights.length - 10} more flights`);
+          }
+        }
+      }
+      
+      // Get events data
+      if (events.length > 0) {
+        contextParts.push(`\n## Active Events (${events.length} total)`);
+        events.forEach((event, idx) => {
+          const impact = impactData[idx];
+          contextParts.push(`\n### Event ${idx + 1}: ${event.description}`);
+          contextParts.push(`- Type: ${event.notification_type}`);
+          contextParts.push(`- Impacted Area: ${event.impacted_area}`);
+          contextParts.push(`- Expected Duration: ${event.expected_duration}`);
+          contextParts.push(`- Date: ${event.date} (${event.timezone})`);
+          if (impact) {
+            contextParts.push(`- Impact: ${impact.impact.flights_at_risk} flights, ${impact.impact.passengers_at_risk} passengers, ${impact.impact.bags_at_risk} bags at risk`);
+            if (impact.affected_flights && impact.affected_flights.length > 0) {
+              const affectedFlightsList = impact.affected_flights.slice(0, 5).map((f: AffectedFlight) =>
+                `  - ${f.flight_number} (${f.airport}): ${f.passengers} pax, ${f.bags} bags`
+              ).join('\n');
+              contextParts.push(`- Affected Flights:\n${affectedFlightsList}`);
+              if (impact.affected_flights.length > 5) {
+                contextParts.push(`  ... and ${impact.affected_flights.length - 5} more flights`);
+              }
+            }
+          }
+        });
+      }
+      
+      // Get overview stats
+      const statsResponse = await fetch(`/api/overview-stats?date=${targetDate}`);
+      if (statsResponse.ok) {
+        const stats = await statsResponse.json();
+        contextParts.push(`\n## Operational Overview`);
+        contextParts.push(`- Total Flights: ${stats.totalFlights || 'N/A'}`);
+        contextParts.push(`- Delayed Flights: ${stats.delayedFlights || 'N/A'} (${stats.delayedFlightsPercent || 0}%)`);
+        contextParts.push(`- Disrupted Flights: ${stats.totalFlightsAffected || 'N/A'} (${stats.disruptedFlightsPercent || 0}%)`);
+        contextParts.push(`- Passengers Impacted: ${stats.totalPassengersAffected || 'N/A'} (${stats.passengersImpactedPercent || 0}%)`);
+      }
+      
+      return contextParts.join('\n');
+    } catch (error) {
+      console.error('Error gathering application context:', error);
+      return 'Unable to gather application context at this time.';
+    }
+  };
+
+  const handleSendMessage = async (includeContext: boolean = false) => {
+    if (isChatLoading) return;
+    
+    // Allow sending with context even without a message (context-only query)
+    if (!includeContext && !chatMessage.trim()) return;
+
+    const currentMessage = chatMessage.trim() || 'Please analyze the current operational situation.';
+    const userMessage: ChatMessage = {
+      role: 'user',
+      content: currentMessage,
+      timestamp: new Date()
+    };
+
+    // Add user message to chat
+    setChatMessages(prev => [...prev, userMessage]);
+    setChatMessage('');
+    setIsChatLoading(true);
+
+    try {
+      // Prepare messages array for the API (include conversation history)
+      let messages = [...chatMessages, userMessage].map(msg => ({
+        role: msg.role,
+        content: msg.content
+      }));
+      
+      // Silently inject application context if requested
+      if (includeContext) {
+        const context = await gatherApplicationContext();
+        // Inject context as part of the user message (silently, not shown in chat)
+        messages = [
+          ...messages.slice(0, -1), // All messages except the last user message
+          {
+            role: 'user',
+            content: `[Application Context]\n${context}\n\n[User Question]\n${currentMessage}`
+          }
+        ];
+      }
+
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ messages }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to get response');
+      }
+
+      const data = await response.json();
+      const assistantText = data.text || data.choices?.[0]?.message?.content || 'Sorry, I could not generate a response.';
+
+      const assistantMessage: ChatMessage = {
+        role: 'assistant',
+        content: assistantText,
+        timestamp: new Date()
+      };
+
+      setChatMessages(prev => [...prev, assistantMessage]);
+    } catch (error) {
+      console.error('Error sending chat message:', error);
+      const errorMessage: ChatMessage = {
+        role: 'assistant',
+        content: 'Sorry, I encountered an error. Please try again.',
+        timestamp: new Date()
+      };
+      setChatMessages(prev => [...prev, errorMessage]);
+    } finally {
+      setIsChatLoading(false);
+    }
+  };
+
   // Fetch events when the notification center opens
   useEffect(() => {
     if (open) {
       setLoading(true);
-      // Fetch events for October 5, 2025 (date with sample data)
-      const targetDate = '2025-10-05';
+      // Use the selected date from the date picker
+      const targetDate = format(selectedDate, 'yyyy-MM-dd');
       fetch(`/api/events?date=${targetDate}`)
         .then(res => res.json())
         .then(data => {
@@ -108,17 +263,43 @@ export function NotificationCenter({ open, onOpenChange }: NotificationCenterPro
           setLoading(false);
         });
     }
-  }, [open]);
+  }, [open, selectedDate]);
 
-  // Analyze impact for all events using the agent
+  // Check for existing impacts and analyze only missing ones
   const analyzeEventsImpact = async (eventsList: Event[]) => {
     setAnalyzingImpact(true);
-    const impactResults: Record<number, ImpactData> = {};
     
+    // First, check which events already have impact data
     for (let i = 0; i < eventsList.length; i++) {
       const event = eventsList[i];
       try {
-        console.log(`Analyzing impact for event ${i}:`, event.description);
+        const checkResponse = await fetch('/api/check-impact', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            date: event.date,
+            timezone: event.timezone,
+            expected_duration: event.expected_duration,
+            notification_type: event.notification_type,
+            impacted_area: event.impacted_area,
+            description: event.description
+          })
+        });
+        
+        if (checkResponse.ok) {
+          const existingImpact = await checkResponse.json();
+          console.log(`check-impact response for event ${i}:`, existingImpact);
+          if (existingImpact && existingImpact.impact) {
+            console.log(`Found existing impact for event ${i}:`, existingImpact.impact);
+            setImpactData(prev => ({ ...prev, [i]: existingImpact }));
+            continue; // Skip analysis for this event
+          }
+        }
+        
+        // No existing impact, analyze it
+        console.log(`No existing impact found, analyzing impact for event ${i}:`, event.description);
         const response = await fetch('/api/analyze-impact', {
           method: 'POST',
           headers: {
@@ -136,15 +317,19 @@ export function NotificationCenter({ open, onOpenChange }: NotificationCenterPro
         
         if (response.ok) {
           const impact = await response.json();
-          console.log(`Impact for event ${i}:`, impact);
-          impactResults[i] = impact;
-          // Update state incrementally so UI updates as we get results
+          console.log(`Analyze-impact response for event ${i}:`, impact);
+          if (impact && impact.impact) {
+            console.log(`Impact data for event ${i}:`, impact.impact);
           setImpactData(prev => ({ ...prev, [i]: impact }));
+          } else {
+            console.warn(`Impact response missing impact data for event ${i}:`, impact);
+          }
         } else {
-          console.error(`Failed to analyze impact for event ${i}`);
+          const errorText = await response.text();
+          console.error(`Failed to analyze impact for event ${i}:`, response.status, errorText);
         }
       } catch (error) {
-        console.error(`Error analyzing impact for event ${i}:`, error);
+        console.error(`Error processing impact for event ${i}:`, error);
       }
     }
     
@@ -234,10 +419,18 @@ export function NotificationCenter({ open, onOpenChange }: NotificationCenterPro
                 const confidence = getConfidenceScore(event.notification_type);
                 const impact = impactData[idx];
                 const isAnalyzing = !impact && analyzingImpact;
+                const flightsAtRisk = impact?.impact?.flights_at_risk || 0;
+                const hasNoImpact = flightsAtRisk === 0 && !isAnalyzing;
                 
                 return (
-                  <div key={idx} className="rounded-lg border-2 border-warning/30 bg-warning/5 overflow-hidden">
-                    <div className="bg-warning p-3 flex items-center justify-between">
+                  <div key={idx} className={`rounded-lg border-2 overflow-hidden ${
+                    hasNoImpact 
+                      ? 'border-success/30 bg-success/5' 
+                      : 'border-warning/30 bg-warning/5'
+                  }`}>
+                    <div className={`p-3 flex items-center justify-between ${
+                      hasNoImpact ? 'bg-success' : 'bg-warning'
+                    }`}>
                       <div className="flex items-center gap-2">
                         <AlertTriangle className="h-4 w-4 text-white" />
                         <span className="text-sm font-semibold text-white">
@@ -306,7 +499,7 @@ export function NotificationCenter({ open, onOpenChange }: NotificationCenterPro
                         <Button 
                           className="flex-1 bg-primary hover:bg-primary/90"
                           onClick={() => handleViewMitigationPlan(idx)}
-                          disabled={!impact}
+                          disabled={!impact || flightsAtRisk === 0}
                         >
                           View Mitigation Plan
                         </Button>
@@ -345,24 +538,97 @@ export function NotificationCenter({ open, onOpenChange }: NotificationCenterPro
                   <span className="text-xs text-muted-foreground">Conversation</span>
                 </div>
 
-                <div className="bg-muted/50 rounded-lg p-3 mb-3 text-sm">
-                  <p className="text-foreground">
-                    Hello! I am your Garv AI Ops Advisor. I can help you with operational queries,
-                    impact analysis, and decision support. How can I assist you today?
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-2">2 hours ago</p>
+                {/* Chat Messages */}
+                <div className="space-y-3 mb-3 max-h-[300px] overflow-y-auto">
+                  {chatMessages.map((msg, idx) => (
+                    <div
+                      key={idx}
+                      className={`rounded-lg p-3 text-sm ${
+                        msg.role === 'user'
+                          ? 'bg-primary/10 ml-8'
+                          : 'bg-muted/50 mr-8'
+                      }`}
+                    >
+                      {msg.role === 'assistant' ? (
+                        <div className="text-foreground prose prose-sm dark:prose-invert max-w-none">
+                          <ReactMarkdown
+                            components={{
+                              p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+                              h1: ({ children }) => <h1 className="text-lg font-bold mb-2">{children}</h1>,
+                              h2: ({ children }) => <h2 className="text-base font-bold mb-2">{children}</h2>,
+                              h3: ({ children }) => <h3 className="text-sm font-bold mb-1">{children}</h3>,
+                              ul: ({ children }) => <ul className="list-disc list-inside mb-2 space-y-1">{children}</ul>,
+                              ol: ({ children }) => <ol className="list-decimal list-inside mb-2 space-y-1">{children}</ol>,
+                              li: ({ children }) => <li className="ml-2">{children}</li>,
+                              code: ({ children, className }) => (
+                                <code className="bg-muted px-1 py-0.5 rounded text-xs font-mono">{children}</code>
+                              ),
+                              pre: ({ children }) => (
+                                <pre className="bg-muted p-2 rounded text-xs overflow-x-auto mb-2">{children}</pre>
+                              ),
+                              strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                              em: ({ children }) => <em className="italic">{children}</em>,
+                              blockquote: ({ children }) => (
+                                <blockquote className="border-l-4 border-muted-foreground pl-2 italic mb-2">{children}</blockquote>
+                              ),
+                            }}
+                          >
+                            {msg.content}
+                          </ReactMarkdown>
+                        </div>
+                      ) : (
+                        <p className="text-foreground whitespace-pre-wrap">{msg.content}</p>
+                      )}
+                      {msg.timestamp && (
+                        <p className="text-xs text-muted-foreground mt-2">
+                          {msg.timestamp.toLocaleTimeString()}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                  {isChatLoading && (
+                    <div className="bg-muted/50 rounded-lg p-3 text-sm mr-8">
+                      <p className="text-muted-foreground">Thinking...</p>
+                    </div>
+                  )}
                 </div>
 
+                {/* Chat Input */}
                 <div className="space-y-2">
                   <Textarea
-                    placeholder="Ask AI about for guidance..."
+                    placeholder="Ask AI for guidance..."
                     value={chatMessage}
                     onChange={(e) => setChatMessage(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey && !isChatLoading) {
+                        e.preventDefault();
+                        handleSendMessage();
+                      }
+                    }}
                     className="min-h-[80px] resize-none"
+                    disabled={isChatLoading}
                   />
-                  <Button className="w-full" size="sm">
-                    Send Message
+                  <div className="flex gap-2">
+                    <Button 
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleSendMessage(true)}
+                      disabled={isChatLoading}
+                      title="Send with application context (flights, events, impacts)"
+                      className="flex items-center gap-1"
+                    >
+                      <Database className="h-3 w-3" />
+                      <span className="hidden sm:inline">With Context</span>
+                    </Button>
+                    <Button 
+                      className="flex-1" 
+                      size="sm"
+                      onClick={() => handleSendMessage(false)}
+                      disabled={!chatMessage.trim() || isChatLoading}
+                    >
+                      {isChatLoading ? 'Sending...' : 'Send Message'}
                   </Button>
+                  </div>
                 </div>
               </div>
             </div>

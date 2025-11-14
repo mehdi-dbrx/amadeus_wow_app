@@ -60,12 +60,12 @@ export function AppSidebar() {
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
         <div className="flex items-center justify-between gap-2 p-4">
-          {open && (
+            {open && (
             <div className="flex-1 min-w-0">
-              <h2 className="text-sm font-semibold text-sidebar-foreground">User Roles</h2>
-              <p className="text-xs text-muted-foreground">Select your operational role</p>
-            </div>
-          )}
+                <h2 className="text-sm font-semibold text-sidebar-foreground">User Roles</h2>
+                <p className="text-xs text-muted-foreground">Select your operational role</p>
+              </div>
+            )}
           <Button
             variant="ghost"
             size="icon"

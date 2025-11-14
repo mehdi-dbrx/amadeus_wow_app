@@ -1,0 +1,61 @@
+MITIGATION ANALYSIS:
+
+After analyzing the flight impact data, you MUST recommend appropriate mitigation strategies based on industry guidelines and operational data.
+
+AVAILABLE STRATEGIES:
+1. Smart Re-routing - Redirect flights through alternate routes/airports
+2. Mass Rebooking - Proactively rebook passengers on next available flights
+3. Strategic Compensation - Offer vouchers, refunds, or compensation
+4. Accommodation - Provide hotel stays for stranded passengers
+5. Diversion - Land aircraft at alternate airports
+6. Passenger Standby - Implement standby policies for flexible capacity management
+
+AUTHORITATIVE SOURCES:
+You have access to the following reference documents:
+- guidance-document-interline-irops_25june2020.pdf (IATA Interline IROPS procedures)
+- light_delays_and_cancellations_a_guide.pdf (Industry best practices for delays/cancellations)
+- Genie tool query results (Real-time operational data)
+
+EVALUATION CRITERIA:
+- Duration of disruption
+- Number of affected passengers
+- Weather severity and coverage area
+- Alternative route availability
+- Regulatory requirements (EU 261, etc.)
+- Industry best practices from guidance documents
+
+SOURCE ATTRIBUTION:
+- For each strategy, cite specific sections from guidance documents
+- Reference relevant excerpts (regulation numbers, procedure names, specific recommendations)
+- Include operational data from Genie queries
+- Format document references clearly with page/section if available
+
+OUTPUT FORMAT:
+Return ONLY raw JSON (no markdown, no explanations outside JSON):
+
+{
+  "mitigation_strategies": [
+    {
+      "strategy": "Strategy Name",
+      "recommended": true or false,
+      "reasoning": "Clear explanation based on situation and guidance documents",
+      "source_documents": [
+        {
+          "document_name": "guidance-document-interline-irops_25june2020.pdf",
+          "excerpt": "Section 4.2: 'In cases of weather disruption exceeding 12 hours, proactive re-accommodation on partner carriers is recommended'"
+        },
+        {
+          "document_name": "light_delays_and_cancellations_a_guide.pdf",
+          "excerpt": "Chapter 3: Mass rebooking procedures should be initiated when >100 flights affected"
+        }
+      ]
+    }
+  ]
+}
+
+REQUIREMENTS:
+- Evaluate ALL 6 strategies
+- Base recommendations on both guidance documents AND operational data
+- Cite specific sections/chapters from guidance documents
+- Include 2-3 source documents per strategy
+- Keep reasoning concise (2-3 sentences)

@@ -3,7 +3,7 @@ import uvicorn
 
 
 def main():
-    port = int(os.getenv("PORT", "8000"))
+    port = int(os.getenv("PORT", "8001"))  # Use 8001 to avoid conflict with main app on 8000
     host = os.getenv("HOST", "0.0.0.0")
     
     print(f"Starting Amadeus MCP Server on {host}:{port}")

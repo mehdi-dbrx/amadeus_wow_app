@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 interface CircularProgressProps {
-  percentage: number;
+  percentage: number | null | undefined;
   label: string;
   sublabel: string;
   color?: "destructive" | "warning" | "success" | "muted";
@@ -24,7 +24,8 @@ export function CircularProgress({
   const config = sizeMap[size];
   const radius = (config.circle - config.stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (percentage / 100) * circumference;
+  const displayPercentage = percentage ?? null;
+  const offset = displayPercentage !== null ? circumference - (displayPercentage / 100) * circumference : circumference;
 
   const colorMap = {
     destructive: "stroke-destructive",
@@ -58,8 +59,10 @@ export function CircularProgress({
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className={cn("font-bold text-foreground", config.text)}>{percentage}%</span>
-          <span className={cn("text-muted-foreground uppercase", config.sub)}>{label}</span>
+          <span className={cn("font-bold text-foreground text-center", config.text)}>
+            {displayPercentage !== null && displayPercentage !== undefined && displayPercentage !== 0 ? `${displayPercentage}%` : '--'}
+          </span>
+          <span className={cn("text-muted-foreground uppercase text-center", config.sub)}>{label}</span>
         </div>
       </div>
       <p className="text-xs text-center text-muted-foreground uppercase font-medium max-w-[120px]">

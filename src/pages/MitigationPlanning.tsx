@@ -1,6 +1,7 @@
 import { useNavigate, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
 import React from "react";
+import { flushSync } from "react-dom";
 import { ArrowLeft, AlertTriangle, MapPin, Clock, Users as UsersIcon, Target, CheckCircle2, AlertCircle, TrendingUp, Sparkles, X, Calendar, Plane, Loader2 } from "lucide-react";
 import playButtonIcon from "@/assets/images/play-button.png";
 import correctGreenCircleIcon from "@/assets/images/correct-green-circle.png";
@@ -77,11 +78,29 @@ const MitigationPlanning = () => {
   const [expandedFlights, setExpandedFlights] = useState<Record<string, boolean>>({});
   const [acceptedStrategies, setAcceptedStrategies] = useState<Record<string, boolean>>({});
   const [executedStrategies, setExecutedStrategies] = useState<Record<string, boolean>>({});
+  const [acceptingStrategies, setAcceptingStrategies] = useState<Record<string, boolean>>({});
+  const [executingStrategies, setExecutingStrategies] = useState<Record<string, boolean>>({});
+  const [flightDetails, setFlightDetails] = useState<Record<string, any>>({});
   
   // Get event and impact data from route state
   const routeState = location.state as { event: Event; impact: ImpactData } | null;
   const event = routeState?.event;
   const impact = routeState?.impact;
+  
+  // Parse editingScenario to get flight number and strategy
+  const parsedScenario = editingScenario ? editingScenario.split('-') : null;
+  const editingFlightNumber = parsedScenario ? parsedScenario[0] : null;
+  const editingStrategyName = parsedScenario && parsedScenario.length > 1 ? parsedScenario.slice(1).join('-') : null;
+  
+  // Get the flight and strategy data for the editing scenario
+  const editingFlight = editingFlightNumber && impact?.affected_flights 
+    ? impact.affected_flights.find(f => f.flight_number === editingFlightNumber)
+    : null;
+  const editingStrategy = editingFlightNumber && editingStrategyName && mitigationData[editingFlightNumber]
+    ? mitigationData[editingFlightNumber].mitigation_strategies
+        .filter(s => s.recommended)
+        .find(s => s.strategy === editingStrategyName)
+    : null;
   
   // Load mitigation strategies from database for all affected flights on mount
   useEffect(() => {
@@ -124,17 +143,19 @@ const MitigationPlanning = () => {
             setMitigationData(prev => ({ ...prev, [flight.flight_number]: mitigation }));
             // Don't auto-expand - keep mitigations collapsed by default
             if (mitigation.mitigation_strategies && mitigation.mitigation_strategies.length > 0) {
-              // Check for already accepted and executed strategies
-              mitigation.mitigation_strategies.forEach((s: MitigationStrategy & { status?: string }) => {
-                const key = `${flight.flight_number}-${s.strategy}`;
-                if (s.status === 'ACCEPTED') {
-                  setAcceptedStrategies(prev => ({ ...prev, [key]: true }));
-                }
-                if (s.status === 'EXECUTED') {
-                  setAcceptedStrategies(prev => ({ ...prev, [key]: true }));
-                  setExecutedStrategies(prev => ({ ...prev, [key]: true }));
-                }
-              });
+              // Check for already accepted and executed strategies (only for recommended ones)
+              mitigation.mitigation_strategies
+                .filter(s => s.recommended)
+                .forEach((s: MitigationStrategy & { status?: string }) => {
+                  const key = `${flight.flight_number}-${s.strategy}`;
+                  if (s.status === 'ACCEPTED') {
+                    setAcceptedStrategies(prev => ({ ...prev, [key]: true }));
+                  }
+                  if (s.status === 'EXECUTED') {
+                    setAcceptedStrategies(prev => ({ ...prev, [key]: true }));
+                    setExecutedStrategies(prev => ({ ...prev, [key]: true }));
+                  }
+                });
             }
           } else {
             const errorText = await response.text();
@@ -148,6 +169,28 @@ const MitigationPlanning = () => {
     
     loadMitigations();
   }, [event, impact]);
+  
+  // Fetch detailed flight information when editing scenario
+  useEffect(() => {
+    if (!editingFlightNumber || !impact?.summary?.date) return;
+    
+    const fetchFlightDetails = async () => {
+      try {
+        const response = await fetch(`/api/flights?date=${impact.summary.date}`);
+        if (response.ok) {
+          const flights = await response.json();
+          const flightDetail = flights.find((f: any) => f.flightNo === editingFlightNumber);
+          if (flightDetail) {
+            setFlightDetails(prev => ({ ...prev, [editingFlightNumber]: flightDetail }));
+          }
+        }
+      } catch (error) {
+        console.error('Error fetching flight details:', error);
+      }
+    };
+    
+    fetchFlightDetails();
+  }, [editingFlightNumber, impact?.summary?.date]);
 
   const handleGetMitigation = async (flight: AffectedFlight) => {
     if (!event || !impact) return;
@@ -179,10 +222,30 @@ const MitigationPlanning = () => {
       if (response.ok) {
         const mitigation = await response.json();
         console.log('Mitigation response:', mitigation);
+        
+        // Check if response indicates agent is still processing
+        if (mitigation.error && mitigation.details && mitigation.details.includes('still processing')) {
+          console.warn('Agent still processing, will retry...');
+          // Retry after a delay
+          setTimeout(() => {
+            handleGetMitigation(flight);
+          }, 3000);
+          return;
+        }
+        
+        // Check if we got an error response
+        if (mitigation.error && !mitigation.mitigation_strategies) {
+          console.error('Failed to get mitigation recommendations:', mitigation.error, mitigation.details);
+          alert(`Failed to get mitigation recommendations: ${mitigation.error}\n${mitigation.details || ''}`);
+          return;
+        }
+        
         setMitigationData(prev => ({ ...prev, [flight.flight_number]: mitigation }));
         // Keep mitigations collapsed by default - don't auto-expand
       } else {
-        console.error('Failed to get mitigation recommendations');
+        const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+        console.error('Failed to get mitigation recommendations:', response.status, errorData);
+        alert(`Failed to get mitigation recommendations: ${errorData.error || 'Unknown error'}`);
       }
     } catch (error) {
       console.error('Error getting mitigation:', error);
@@ -195,8 +258,25 @@ const MitigationPlanning = () => {
     if (!event || !impact) return;
     
     const strategyKey = `${flight.flight_number}-${strategy.strategy}`;
+    const timestamp = new Date().toISOString();
+    
+    console.log(`[${timestamp}] [ACCEPT] Starting accept scenario`, {
+      flight_number: flight.flight_number,
+      strategy: strategy.strategy,
+      strategyKey,
+      currentState: {
+        isAccepting: acceptingStrategies[strategyKey],
+        isAccepted: acceptedStrategies[strategyKey]
+      }
+    });
     
     try {
+      console.log(`[${timestamp}] [ACCEPT] Calling /api/accept-mitigation`, {
+        date: impact.summary.date,
+        flight_number: flight.flight_number,
+        strategy: strategy.strategy
+      });
+      
       const response = await fetch('/api/accept-mitigation', {
         method: 'POST',
         headers: {
@@ -211,7 +291,6 @@ const MitigationPlanning = () => {
       });
       
       if (response.ok) {
-        setAcceptedStrategies(prev => ({ ...prev, [strategyKey]: true }));
         // Reload mitigation data to get updated status from database
         const mitigationResponse = await fetch('/api/mitigate', {
           method: 'POST',
@@ -236,22 +315,40 @@ const MitigationPlanning = () => {
         
         if (mitigationResponse.ok) {
           const updatedMitigation = await mitigationResponse.json();
+          console.log(`[${timestamp}] [ACCEPT] Mitigation data reloaded`, {
+            strategiesCount: updatedMitigation.mitigation_strategies?.length || 0
+          });
           setMitigationData(prev => ({ ...prev, [flight.flight_number]: updatedMitigation }));
-          // Update accepted strategies based on status from database
+          // Update accepted strategies based on status from database (only for recommended ones)
           if (updatedMitigation.mitigation_strategies) {
-            updatedMitigation.mitigation_strategies.forEach((s: MitigationStrategy & { status?: string }) => {
-              if (s.status === 'ACCEPTED') {
-                const key = `${flight.flight_number}-${s.strategy}`;
-                setAcceptedStrategies(prev => ({ ...prev, [key]: true }));
-              }
-            });
+            updatedMitigation.mitigation_strategies
+              .filter(s => s.recommended)
+              .forEach((s: MitigationStrategy & { status?: string }) => {
+                if (s.status === 'ACCEPTED') {
+                  const key = `${flight.flight_number}-${s.strategy}`;
+                  setAcceptedStrategies(prev => ({ ...prev, [key]: true }));
+                }
+              });
           }
+        } else {
+          console.warn(`[${timestamp}] [ACCEPT] Failed to reload mitigation data`, {
+            status: mitigationResponse.status
+          });
         }
+        // Clear loading state after all operations complete
+        setAcceptingStrategies(prev => ({ ...prev, [strategyKey]: false }));
+        console.log(`[${timestamp}] [ACCEPT] Completed successfully`);
       } else {
-        console.error('Failed to accept scenario');
+        const errorData = await response.json().catch(() => ({}));
+        console.error(`[${timestamp}] [ACCEPT] Failed to accept scenario`, {
+          status: response.status,
+          error: errorData
+        });
+        setAcceptingStrategies(prev => ({ ...prev, [strategyKey]: false }));
       }
     } catch (error) {
-      console.error('Error accepting scenario:', error);
+      console.error(`[${timestamp}] [ACCEPT] Error accepting scenario:`, error);
+      setAcceptingStrategies(prev => ({ ...prev, [strategyKey]: false }));
     }
   };
 
@@ -259,6 +356,18 @@ const MitigationPlanning = () => {
     if (!event || !impact) return;
     
     const strategyKey = `${flight.flight_number}-${strategy.strategy}`;
+    const timestamp = new Date().toISOString();
+    
+    console.log(`[${timestamp}] [EXECUTE] Starting execute scenario`, {
+      flight_number: flight.flight_number,
+      strategy: strategy.strategy,
+      strategyKey,
+      currentState: {
+        isExecuting: executingStrategies[strategyKey],
+        isExecuted: executedStrategies[strategyKey],
+        isAccepted: acceptedStrategies[strategyKey]
+      }
+    });
     
     try {
       // 1. Asynchronously call the agent with mock payload
@@ -272,6 +381,8 @@ const MitigationPlanning = () => {
         mock_execution: true
       };
       
+      console.log(`[${timestamp}] [EXECUTE] Calling agent asynchronously`, agentPayload);
+      
       // Call agent asynchronously through backend API (don't wait for response)
       fetch('/api/execute-agent', {
         method: 'POST',
@@ -279,9 +390,19 @@ const MitigationPlanning = () => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(agentPayload)
-      }).catch(err => console.error('Agent call error:', err));
+      }).then(() => {
+        console.log(`[${timestamp}] [EXECUTE] Agent call completed`);
+      }).catch(err => {
+        console.error(`[${timestamp}] [EXECUTE] Agent call error:`, err);
+      });
       
       // 2. Update mitigation table with status EXECUTED and executed_by OPERATOR
+      console.log(`[${timestamp}] [EXECUTE] Calling /api/execute-mitigation`, {
+        date: impact.summary.date,
+        flight_number: flight.flight_number,
+        strategy: strategy.strategy
+      });
+      
       const response = await fetch('/api/execute-mitigation', {
         method: 'POST',
         headers: {
@@ -295,9 +416,19 @@ const MitigationPlanning = () => {
         })
       });
       
+      console.log(`[${timestamp}] [EXECUTE] Response received`, {
+        status: response.status,
+        ok: response.ok
+      });
+      
+      const responseData = await response.json().catch(() => ({}));
+      console.log(`[${timestamp}] [EXECUTE] Response data:`, responseData);
+      
       if (response.ok) {
+        console.log(`[${timestamp}] [EXECUTE] Success - updating state and reloading mitigation data`);
         // 3. Mark as executed and change icon
         setExecutedStrategies(prev => ({ ...prev, [strategyKey]: true }));
+        setExecutingStrategies(prev => ({ ...prev, [strategyKey]: false }));
         
         // Reload mitigation data to get updated status from database
         const mitigationResponse = await fetch('/api/mitigate', {
@@ -323,13 +454,28 @@ const MitigationPlanning = () => {
         
         if (mitigationResponse.ok) {
           const updatedMitigation = await mitigationResponse.json();
+          console.log(`[${timestamp}] [EXECUTE] Mitigation data reloaded`, {
+            strategiesCount: updatedMitigation.mitigation_strategies?.length || 0
+          });
           setMitigationData(prev => ({ ...prev, [flight.flight_number]: updatedMitigation }));
+        } else {
+          console.warn(`[${timestamp}] [EXECUTE] Failed to reload mitigation data`, {
+            status: mitigationResponse.status
+          });
         }
+        console.log(`[${timestamp}] [EXECUTE] Completed successfully`);
       } else {
-        console.error('Failed to execute scenario');
+        console.error(`[${timestamp}] [EXECUTE] Failed to execute scenario`, {
+          status: response.status,
+          error: responseData
+        });
+        alert(`Failed to execute scenario: ${responseData.error || 'Unknown error'}`);
+        setExecutingStrategies(prev => ({ ...prev, [strategyKey]: false }));
       }
     } catch (error) {
-      console.error('Error executing scenario:', error);
+      console.error(`[${timestamp}] [EXECUTE] Error executing scenario:`, error);
+      alert(`Error executing scenario: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setExecutingStrategies(prev => ({ ...prev, [strategyKey]: false }));
     }
   };
 
@@ -418,53 +564,73 @@ const MitigationPlanning = () => {
                 </div>
               </DialogHeader>
 
+              {editingFlight && editingStrategy ? (
               <div className="space-y-6 mt-4">
                 {/* Scenario Summary */}
                 <Card className="p-6 bg-primary/5 border-primary/20">
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center gap-3">
-                      <h3 className="font-bold text-lg text-foreground">Smart Re-routing & Mass Rebooking</h3>
-                      <Badge variant="destructive" className="font-bold">HIGH PRIORITY</Badge>
+                      <h3 className="font-bold text-lg text-foreground">{editingStrategy.strategy}</h3>
+                      <Badge variant={editingStrategy.recommended ? "destructive" : "secondary"} className="font-bold">
+                        {editingStrategy.recommended ? "HIGH PRIORITY" : "STANDARD"}
+                      </Badge>
                     </div>
                     <div className="text-right text-sm">
-                      <p className="text-foreground font-semibold">Confidence: 92%</p>
-                      <p className="text-muted-foreground">Timeline: 15-30 minutes to execute</p>
+                      <p className="text-foreground font-semibold">AI Recommended: {editingStrategy.recommended ? "Yes" : "No"}</p>
+                      <p className="text-muted-foreground">Timeline: {impact?.summary?.expected_duration || "TBD"}</p>
                     </div>
                   </div>
                   <p className="text-sm text-muted-foreground mb-4">
-                    Execute proactive rebooking for 1,250+ affected passengers across 8 CDG flights, prioritizing Gold tier and time-sensitive connections.
+                    {editingStrategy.reasoning || "No reasoning provided"}
                   </p>
                   
+                  {editingStrategy.source_documents && editingStrategy.source_documents.length > 0 && (
                   <div>
                     <h4 className="font-semibold text-sm text-foreground mb-3">KEY ACTIONS</h4>
                     <div className="grid grid-cols-2 gap-3">
-                      <div className="flex items-start gap-2 text-sm">
-                        <CheckCircle2 className="h-4 w-4 text-success mt-0.5 flex-shrink-0" />
-                        <span className="text-muted-foreground">Activate proactive rebooking engine for 1A 102, 1A 104, 1A 192 passengers</span>
-                      </div>
-                      <div className="flex items-start gap-2 text-sm">
-                        <CheckCircle2 className="h-4 w-4 text-success mt-0.5 flex-shrink-0" />
-                        <span className="text-muted-foreground">Priority rebook 187 Gold tier members to premium alternatives</span>
-                      </div>
-                      <div className="flex items-start gap-2 text-sm">
-                        <CheckCircle2 className="h-4 w-4 text-success mt-0.5 flex-shrink-0" />
-                        <span className="text-muted-foreground">Deploy self-rebooking capabilities to all affected passengers</span>
-                      </div>
+                      {editingStrategy.source_documents.slice(0, 6).map((doc, idx) => (
+                        <div key={idx} className="flex items-start gap-2 text-sm">
+                          <CheckCircle2 className="h-4 w-4 text-success mt-0.5 flex-shrink-0" />
+                          <span className="text-muted-foreground">{doc.excerpt || doc.document_name}</span>
+                        </div>
+                      ))}
                     </div>
                   </div>
+                  )}
                 </Card>
 
-                {/* Flight AA1205 */}
+                {/* Flight Details */}
                 <div>
                   <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-bold text-foreground">Flight AA1205</h3>
+                    <h3 className="font-bold text-foreground">Flight {editingFlight.flight_number}</h3>
                     <div className="flex items-center gap-2">
-                      <Badge variant="destructive" className="font-bold">HIGH URGENCY</Badge>
-                      <span className="text-sm text-muted-foreground">Urgency window: 45 min</span>
-                      <Badge variant="outline">Status: Pending</Badge>
+                      {(() => {
+                        // Calculate urgency based on expected duration and impact
+                        const duration = impact?.summary?.expected_duration || "";
+                        const isHighUrgency = duration && (
+                          duration.includes("hour") && parseInt(duration) < 2 ||
+                          duration.includes("min") && parseInt(duration) < 60 ||
+                          impact?.impact?.flights_at_risk > 10 ||
+                          impact?.impact?.passengers_at_risk > 500
+                        );
+                        return (
+                          <Badge variant={isHighUrgency ? "destructive" : "secondary"} className="font-bold">
+                            {isHighUrgency ? "HIGH URGENCY" : "STANDARD"}
+                          </Badge>
+                        );
+                      })()}
+                      <span className="text-sm text-muted-foreground">
+                        Expected Duration: {impact?.summary?.expected_duration || "TBD"}
+                      </span>
+                      <Badge variant="outline">Status: {flightDetails[editingFlightNumber]?.status || "Unknown"}</Badge>
                     </div>
                   </div>
-                  <p className="text-sm text-muted-foreground mb-4">JFK — LAX • Impacted passengers: 1 • High priority: 1 • Gold/Silver: 1/0 • Connections: 1</p>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    {flightDetails[editingFlightNumber]?.route || `${editingFlight.airport} — ${editingFlight.city}`} • 
+                    Impacted passengers: {editingFlight.passengers.toLocaleString()} • 
+                    Bags: {editingFlight.bags.toLocaleString()} • 
+                    Movement: {editingFlight.movement}
+                  </p>
 
                   <div className="grid grid-cols-3 gap-4 mb-6">
                     {/* Flight Snapshot */}
@@ -476,19 +642,81 @@ const MitigationPlanning = () => {
                       <div className="space-y-2 text-sm">
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Flight</span>
-                          <span className="text-foreground font-medium">AA1205</span>
+                          <span className="text-foreground font-medium">{editingFlight.flight_number}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Route</span>
-                          <span className="text-foreground font-medium">JFK → LAX</span>
+                          <span className="text-foreground font-medium">
+                            {flightDetails[editingFlightNumber]?.route || `${editingFlight.airport} → ${editingFlight.city}`}
+                          </span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Departure</span>
-                          <span className="text-foreground font-medium">20/01/2024, 14:30:00</span>
+                          <span className="text-foreground font-medium">
+                            {(() => {
+                              const flightDetail = flightDetails[editingFlightNumber];
+                              if (flightDetail?.std) {
+                                try {
+                                  // Format: DD/MM/YYYY, HH:MM:SS
+                                  const dateStr = impact?.summary?.date || new Date().toISOString().split('T')[0];
+                                  const [year, month, day] = dateStr.split('-');
+                                  // Convert time from "2:30 PM" or "14:30" format to "14:30:00"
+                                  let timeStr = flightDetail.std;
+                                  if (timeStr.includes('PM') || timeStr.includes('AM')) {
+                                    // Convert 12-hour format to 24-hour
+                                    const [time, period] = timeStr.split(' ');
+                                    const [hours, minutes] = time.split(':');
+                                    let hour24 = parseInt(hours);
+                                    if (period === 'PM' && hour24 !== 12) hour24 += 12;
+                                    if (period === 'AM' && hour24 === 12) hour24 = 0;
+                                    timeStr = `${hour24.toString().padStart(2, '0')}:${minutes.padStart(2, '0')}:00`;
+                                  } else {
+                                    // Already 24-hour format, add seconds if missing
+                                    const parts = timeStr.split(':');
+                                    if (parts.length === 2) timeStr = `${timeStr}:00`;
+                                  }
+                                  return `${day}/${month}/${year}, ${timeStr}`;
+                                } catch (e) {
+                                  return flightDetail.std || 'TBD';
+                                }
+                              }
+                              return 'TBD';
+                            })()}
+                          </span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Arrival</span>
-                          <span className="text-foreground font-medium">20/01/2024, 18:45:00</span>
+                          <span className="text-foreground font-medium">
+                            {(() => {
+                              const flightDetail = flightDetails[editingFlightNumber];
+                              if (flightDetail?.sta) {
+                                try {
+                                  // Format: DD/MM/YYYY, HH:MM:SS
+                                  const dateStr = impact?.summary?.date || new Date().toISOString().split('T')[0];
+                                  const [year, month, day] = dateStr.split('-');
+                                  // Convert time from "2:30 PM" or "14:30" format to "14:30:00"
+                                  let timeStr = flightDetail.sta;
+                                  if (timeStr.includes('PM') || timeStr.includes('AM')) {
+                                    // Convert 12-hour format to 24-hour
+                                    const [time, period] = timeStr.split(' ');
+                                    const [hours, minutes] = time.split(':');
+                                    let hour24 = parseInt(hours);
+                                    if (period === 'PM' && hour24 !== 12) hour24 += 12;
+                                    if (period === 'AM' && hour24 === 12) hour24 = 0;
+                                    timeStr = `${hour24.toString().padStart(2, '0')}:${minutes.padStart(2, '0')}:00`;
+                                  } else {
+                                    // Already 24-hour format, add seconds if missing
+                                    const parts = timeStr.split(':');
+                                    if (parts.length === 2) timeStr = `${timeStr}:00`;
+                                  }
+                                  return `${day}/${month}/${year}, ${timeStr}`;
+                                } catch (e) {
+                                  return flightDetail.sta || 'TBD';
+                                }
+                              }
+                              return 'TBD';
+                            })()}
+                          </span>
                         </div>
                       </div>
                     </Card>
@@ -502,19 +730,26 @@ const MitigationPlanning = () => {
                       <div className="space-y-2 text-sm">
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Category</span>
-                          <span className="text-foreground font-medium">Maintenance</span>
+                          <span className="text-foreground font-medium">{event?.notification_type || "Unknown"}</span>
                         </div>
                         <div>
                           <span className="text-muted-foreground">Issue</span>
-                          <p className="text-foreground font-medium mt-1">Aircraft maintenance delay - engine inspection required</p>
+                          <p className="text-foreground font-medium mt-1">{event?.description || "No description available"}</p>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Impact Level</span>
-                          <span className="text-foreground font-medium">High</span>
+                          <span className="text-foreground font-medium">
+                            {impact?.impact?.flights_at_risk && impact.impact.flights_at_risk > 10 ? "High" : 
+                             impact?.impact?.flights_at_risk && impact.impact.flights_at_risk > 5 ? "Medium" : "Low"}
+                          </span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Affected Duration</span>
-                          <span className="text-destructive font-medium">45 min</span>
+                          <span className="text-destructive font-medium">{impact?.summary?.expected_duration || "TBD"}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">Impacted Area</span>
+                          <span className="text-foreground font-medium">{event?.impacted_area || impact?.summary?.impacted_area || "N/A"}</span>
                         </div>
                       </div>
                     </Card>
@@ -528,121 +763,162 @@ const MitigationPlanning = () => {
                       <div className="space-y-2 text-sm">
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Impacted Passengers</span>
-                          <span className="text-foreground font-medium">1</span>
+                          <span className="text-foreground font-medium">{editingFlight.passengers.toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">High Priority</span>
-                          <span className="text-foreground font-medium">1</span>
+                          <span className="text-muted-foreground">Bags</span>
+                          <span className="text-foreground font-medium">{editingFlight.bags.toLocaleString()}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">Medium / Low</span>
-                          <span className="text-foreground font-medium">0</span>
+                          <span className="text-muted-foreground">Movement</span>
+                          <span className="text-foreground font-medium">{editingFlight.movement}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">Gold / Silver</span>
-                          <span className="text-foreground font-medium">1 / 0</span>
+                          <span className="text-muted-foreground">Airport</span>
+                          <span className="text-foreground font-medium">{editingFlight.airport}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-muted-foreground">Connections Assisted</span>
-                          <span className="text-foreground font-medium">1</span>
+                          <span className="text-muted-foreground">City</span>
+                          <span className="text-foreground font-medium">{editingFlight.city}</span>
                         </div>
                       </div>
                     </Card>
                   </div>
 
-                  {/* Priority Rebooking */}
+                  {/* Strategy Details */}
                   <Card className="p-4 mb-4 border-l-4 border-l-primary">
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-2">
-                        <Calendar className="h-4 w-4 text-primary" />
-                        <h4 className="font-semibold text-foreground">Priority Rebooking</h4>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge className="bg-primary/10 text-primary border-primary/20">92% Confidence</Badge>
-                        <Badge className="bg-success/10 text-success border-success/20">Top Pick</Badge>
-                      </div>
-                    </div>
-                    <p className="text-sm text-muted-foreground mb-4">Rebook passenger on next available flight with same route</p>
-                    <div className="grid grid-cols-5 gap-4 text-center">
-                      <div>
-                        <div className="text-2xl font-bold text-foreground mb-1">85%</div>
-                        <div className="text-xs text-muted-foreground">Satisfaction</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-primary mb-1">$150</div>
-                        <div className="text-xs text-muted-foreground">Cost</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-foreground mb-1">3/5</div>
-                        <div className="text-xs text-muted-foreground">Complexity</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-foreground mb-1">5-10 minutes</div>
-                        <div className="text-xs text-muted-foreground">Time</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-success mb-1">95%</div>
-                        <div className="text-xs text-muted-foreground">Success</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 mt-4">
-                      <Button variant="ghost" size="sm" className="text-primary">View Reasoning</Button>
-                      <Button variant="ghost" size="sm" className="text-primary">Edit Recommendation</Button>
-                    </div>
-                  </Card>
-
-                  {/* Premium Compensation Package */}
-                  <Card className="p-4 border-l-4 border-l-primary/60">
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="flex items-center gap-2">
                         <Target className="h-4 w-4 text-primary" />
-                        <h4 className="font-semibold text-foreground">Premium Compensation Package</h4>
+                        <h4 className="font-semibold text-foreground">{editingStrategy.strategy}</h4>
                       </div>
-                      <Badge className="bg-primary/10 text-primary border-primary/20">88% Confidence</Badge>
-                    </div>
-                    <p className="text-sm text-muted-foreground mb-4">Offer comprehensive compensation for maintenance disruption</p>
-                    <div className="grid grid-cols-5 gap-4 text-center">
-                      <div>
-                        <div className="text-2xl font-bold text-foreground mb-1">90%</div>
-                        <div className="text-xs text-muted-foreground">Satisfaction</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-primary mb-1">$400</div>
-                        <div className="text-xs text-muted-foreground">Cost</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-foreground mb-1">2/5</div>
-                        <div className="text-xs text-muted-foreground">Complexity</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-foreground mb-1">2-3 minutes</div>
-                        <div className="text-xs text-muted-foreground">Time</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-success mb-1">98%</div>
-                        <div className="text-xs text-muted-foreground">Success</div>
+                      <div className="flex items-center gap-2">
+                        <Badge className={editingStrategy.recommended ? "bg-primary/10 text-primary border-primary/20" : "bg-secondary/10 text-secondary border-secondary/20"}>
+                          {editingStrategy.recommended ? "Recommended" : "Not Recommended"}
+                        </Badge>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 mt-4">
-                      <Button variant="ghost" size="sm" className="text-primary">View Reasoning</Button>
-                      <Button variant="ghost" size="sm" className="text-primary">Edit Recommendation</Button>
+                    <p className="text-sm text-muted-foreground mb-4">{editingStrategy.reasoning}</p>
+                    
+                    {editingStrategy.source_documents && editingStrategy.source_documents.length > 0 && (
+                      <div className="mt-4">
+                        <h5 className="font-semibold text-sm text-foreground mb-2">Source Documents</h5>
+                        <div className="space-y-2">
+                          {editingStrategy.source_documents.map((doc, idx) => (
+                            <div key={idx} className="text-sm">
+                              <span className="text-muted-foreground font-medium">{doc.document_name}:</span>
+                              <span className="text-foreground ml-2">{doc.excerpt}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    
+                    <div className="flex items-center gap-2 mt-4 pt-4 border-t border-border">
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className={acceptedStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`] 
+                          ? "bg-[#7CB342] hover:bg-[#7CB342] text-white cursor-not-allowed" 
+                          : acceptingStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`]
+                          ? "bg-primary hover:bg-primary/90 opacity-75"
+                          : "bg-primary hover:bg-primary/90"}
+                        disabled={acceptedStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`] || acceptingStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`]}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (editingFlight && editingStrategy) {
+                            const key = `${editingFlight.flight_number}-${editingStrategy.strategy}`;
+                            // Set state immediately
+                            flushSync(() => {
+                              setAcceptingStrategies(prev => ({ ...prev, [key]: true }));
+                            });
+                            // Use requestAnimationFrame to ensure UI updates before async call
+                            requestAnimationFrame(() => {
+                              handleAcceptScenario(editingFlight, editingStrategy);
+                            });
+                          }
+                        }}
+                      >
+                        {acceptingStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`] ? (
+                          <>
+                            <Loader2 className="h-3 w-3 mr-2 animate-spin" />
+                            Accepting...
+                          </>
+                        ) : acceptedStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`] ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3 mr-2" />
+                            ✓ Accepted
+                          </>
+                        ) : (
+                          "Accept Scenario"
+                        )}
+                      </Button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={executedStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`]
+                            ? "cursor-default"
+                            : acceptedStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`]
+                            ? executingStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`]
+                              ? "hover:bg-muted cursor-pointer opacity-75"
+                              : "hover:bg-muted cursor-pointer"
+                            : "opacity-50 cursor-not-allowed"}
+                          disabled={!acceptedStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`] || executedStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`] || executingStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`]}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (editingFlight && editingStrategy) {
+                              const key = `${editingFlight.flight_number}-${editingStrategy.strategy}`;
+                              // Set state immediately
+                              flushSync(() => {
+                                setExecutingStrategies(prev => ({ ...prev, [key]: true }));
+                              });
+                              // Use requestAnimationFrame to ensure UI updates before async call
+                              requestAnimationFrame(() => {
+                                handlePlayScenario(editingFlight, editingStrategy);
+                              });
+                            }
+                          }}
+                        >
+                          {executingStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`] ? (
+                            <Loader2 className="w-8 h-8 animate-spin" />
+                          ) : executedStrategies[`${editingFlight.flight_number}-${editingStrategy.strategy}`] ? (
+                            <img 
+                              src={correctGreenCircleIcon} 
+                              alt="Executed" 
+                              className="w-8 h-8"
+                            />
+                          ) : (
+                            <img 
+                              src={playButtonIcon} 
+                              alt="Play" 
+                              className="w-8 h-8"
+                            />
+                          )}
+                        </Button>
+                        {(() => {
+                          const key = `${editingFlight.flight_number}-${editingStrategy.strategy}`;
+                          const isAccepting = acceptingStrategies[key];
+                          const isExecuting = executingStrategies[key];
+                          const shouldShow = isAccepting || isExecuting;
+                          return shouldShow ? (
+                            <span className="ml-3 text-sm font-medium text-primary">
+                              {isAccepting ? '⏳ Accepting...' : '⏳ Executing...'}
+                            </span>
+                          ) : null;
+                        })()}
+                      </div>
                     </div>
                   </Card>
-                </div>
-
-                {/* Flight AA892 */}
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-bold text-foreground">Flight AA892</h3>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="destructive" className="font-bold">HIGH URGENCY</Badge>
-                      <span className="text-sm text-muted-foreground">Urgency window: 2h 15min</span>
-                      <Badge variant="outline">Status: In Progress</Badge>
-                    </div>
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-4">DFW — ORD • Impacted passengers: 1 • High priority: 1 • Gold/Silver: 0/1 • Connections: 0</p>
                 </div>
               </div>
+              ) : (
+                <div className="p-8 text-center">
+                  <p className="text-muted-foreground">Loading scenario details...</p>
+                </div>
+              )}
             </DialogContent>
           </Dialog>
 
@@ -697,14 +973,21 @@ const MitigationPlanning = () => {
                               <TableCell>
                                 <Button
                                   size="sm"
-                                  className="bg-warning hover:bg-warning/90 text-white border-warning"
+                                  className={mitigationData[flight.flight_number] 
+                                    ? "bg-[#7CB342] hover:bg-[#7CB342] text-white cursor-not-allowed" 
+                                    : "bg-warning hover:bg-warning/90 text-white border-warning"}
                                   onClick={() => handleGetMitigation(flight)}
-                                  disabled={loadingMitigation[flight.flight_number]}
+                                  disabled={loadingMitigation[flight.flight_number] || !!mitigationData[flight.flight_number]}
                                 >
                                   {loadingMitigation[flight.flight_number] ? (
                                     <>
                                       <Loader2 className="h-3 w-3 mr-2 animate-spin" />
-                                      Analyzing...
+                                      Recommending...
+                                    </>
+                                  ) : mitigationData[flight.flight_number] ? (
+                                    <>
+                                      <CheckCircle2 className="h-3 w-3 mr-2" />
+                                      ✓ Recommended
                                     </>
                                   ) : (
                                     'Get Mitigation Recommendation'
@@ -719,7 +1002,7 @@ const MitigationPlanning = () => {
                                   <div className="p-6 bg-muted/30">
                                     <div className="flex items-center justify-between mb-4">
                                       <h4 className="font-semibold text-lg text-foreground">
-                                        Mitigation Strategies for {flight.flight_number}
+                                        Mitigation Strategies for flight {flight.flight_number} ({mitigation.mitigation_strategies?.filter(s => s.recommended).length || 0})
                                       </h4>
                                       <Button
                                         variant="ghost"
@@ -817,31 +1100,102 @@ const MitigationPlanning = () => {
                                                     size="sm" 
                                                     className={acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`] 
                                                       ? "bg-[#7CB342] hover:bg-[#7CB342] text-white cursor-not-allowed" 
+                                                      : acceptingStrategies[`${flight.flight_number}-${strategy.strategy}`]
+                                                      ? "bg-primary hover:bg-primary/90 opacity-75"
                                                       : "bg-primary hover:bg-primary/90"}
-                                                    disabled={acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`]}
-                                                    onClick={() => handleAcceptScenario(flight, strategy)}
+                                                    disabled={acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`] || acceptingStrategies[`${flight.flight_number}-${strategy.strategy}`]}
+                                                    onClick={(e) => {
+                                                      e.preventDefault();
+                                                      e.stopPropagation();
+                                                      const key = `${flight.flight_number}-${strategy.strategy}`;
+                                                      console.log('[UI] Accept button clicked, setting accepting state:', key);
+                                                      // Set state immediately
+                                                      flushSync(() => {
+                                                        setAcceptingStrategies(prev => {
+                                                          const newState = { ...prev, [key]: true };
+                                                          console.log('[UI] Accepting strategies state updated:', newState);
+                                                          return newState;
+                                                        });
+                                                      });
+                                                      // Use requestAnimationFrame to ensure UI updates before async call
+                                                      requestAnimationFrame(() => {
+                                                        handleAcceptScenario(flight, strategy);
+                                                      });
+                                                    }}
                                                   >
-                                                    {acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`] ? "Accepted" : "Accept Scenario"}
+                                                    {acceptingStrategies[`${flight.flight_number}-${strategy.strategy}`] ? (
+                                                      <>
+                                                        <Loader2 className="h-3 w-3 mr-2 animate-spin" />
+                                                        Accepting...
+                                                      </>
+                                                    ) : acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`] ? (
+                                                      <>
+                                                        <CheckCircle2 className="h-3 w-3 mr-2" />
+                                                        ✓ Accepted
+                                                      </>
+                                                    ) : (
+                                                      "Accept Scenario"
+                                                    )}
                                                   </Button>
-                                                  <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    className={executedStrategies[`${flight.flight_number}-${strategy.strategy}`]
-                                                      ? "cursor-default"
-                                                      : acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`]
-                                                      ? "hover:bg-muted cursor-pointer"
-                                                      : "opacity-50 cursor-not-allowed"}
-                                                    disabled={!acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`] || executedStrategies[`${flight.flight_number}-${strategy.strategy}`]}
-                                                    onClick={() => handlePlayScenario(flight, strategy)}
-                                                  >
-                                                    <img 
-                                                      src={executedStrategies[`${flight.flight_number}-${strategy.strategy}`] 
-                                                        ? correctGreenCircleIcon
-                                                        : playButtonIcon} 
-                                                      alt={executedStrategies[`${flight.flight_number}-${strategy.strategy}`] ? "Executed" : "Play"} 
-                                                      className="w-8 h-8"
-                                                    />
-                                                  </Button>
+                                                  <div className="flex items-center gap-2">
+                                                    <Button
+                                                      size="sm"
+                                                      variant="outline"
+                                                      className={executedStrategies[`${flight.flight_number}-${strategy.strategy}`]
+                                                        ? "cursor-default"
+                                                        : acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`]
+                                                        ? executingStrategies[`${flight.flight_number}-${strategy.strategy}`]
+                                                          ? "hover:bg-muted cursor-pointer opacity-75"
+                                                          : "hover:bg-muted cursor-pointer"
+                                                        : "opacity-50 cursor-not-allowed"}
+                                                      disabled={!acceptedStrategies[`${flight.flight_number}-${strategy.strategy}`] || executedStrategies[`${flight.flight_number}-${strategy.strategy}`] || executingStrategies[`${flight.flight_number}-${strategy.strategy}`]}
+                                                      onClick={(e) => {
+                                                        e.preventDefault();
+                                                        e.stopPropagation();
+                                                        const key = `${flight.flight_number}-${strategy.strategy}`;
+                                                        console.log('[UI] Execute button clicked, setting executing state:', key);
+                                                        // Set state immediately
+                                                        flushSync(() => {
+                                                          setExecutingStrategies(prev => {
+                                                            const newState = { ...prev, [key]: true };
+                                                            console.log('[UI] Executing strategies state updated:', newState);
+                                                            return newState;
+                                                          });
+                                                        });
+                                                        // Use requestAnimationFrame to ensure UI updates before async call
+                                                        requestAnimationFrame(() => {
+                                                          handlePlayScenario(flight, strategy);
+                                                        });
+                                                      }}
+                                                    >
+                                                      {executingStrategies[`${flight.flight_number}-${strategy.strategy}`] ? (
+                                                        <Loader2 className="w-8 h-8 animate-spin" />
+                                                      ) : executedStrategies[`${flight.flight_number}-${strategy.strategy}`] ? (
+                                                        <img 
+                                                          src={correctGreenCircleIcon} 
+                                                          alt="Executed" 
+                                                          className="w-8 h-8"
+                                                        />
+                                                      ) : (
+                                                        <img 
+                                                          src={playButtonIcon} 
+                                                          alt="Play" 
+                                                          className="w-8 h-8"
+                                                        />
+                                                      )}
+                                                    </Button>
+                                                    {(() => {
+                                                      const key = `${flight.flight_number}-${strategy.strategy}`;
+                                                      const isAccepting = acceptingStrategies[key];
+                                                      const isExecuting = executingStrategies[key];
+                                                      const shouldShow = isAccepting || isExecuting;
+                                                      return shouldShow ? (
+                                                        <span className="ml-3 text-sm font-medium text-primary">
+                                                          {isAccepting ? '⏳ Accepting...' : '⏳ Executing...'}
+                                                        </span>
+                                                      ) : null;
+                                                    })()}
+                                                  </div>
                                                 </div>
                                               </div>
                                             </Card>

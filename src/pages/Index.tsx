@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { BarChart3, Filter, Search, Calendar as CalendarIcon } from "lucide-react";
 import { CircularProgress } from "@/components/CircularProgress";
 import { FlightTable } from "@/components/FlightTable";
@@ -33,6 +33,30 @@ const Index = () => {
   const [eventCount, setEventCount] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   const [currentPage, setCurrentPage] = useState(1);
+  const [departureCountryFilter, setDepartureCountryFilter] = useState<string>('all');
+  const [arrivalCountryFilter, setArrivalCountryFilter] = useState<string>('all');
+  const [availableDepartureCountries, setAvailableDepartureCountries] = useState<string[]>([]);
+  const [availableArrivalCountries, setAvailableArrivalCountries] = useState<string[]>([]);
+  const [overviewStats, setOverviewStats] = useState<{
+    disruptedFlightsPercent: number | null;
+    delayedFlightsPercent: number | null;
+    passengersImpactedPercent: number | null;
+    paxToBeRecovered: number | null;
+    paxRecovered: number | null;
+  }>({
+    disruptedFlightsPercent: null,
+    delayedFlightsPercent: null,
+    passengersImpactedPercent: null,
+    paxToBeRecovered: null,
+    paxRecovered: null
+  });
+  
+  // Stable callback for country changes
+  const handleCountriesChange = useCallback((departureCountries: string[], arrivalCountries: string[]) => {
+    setAvailableDepartureCountries(departureCountries);
+    setAvailableArrivalCountries(arrivalCountries);
+  }, []);
+  
   const currentDate = new Date();
   const dateString = currentDate.toLocaleDateString("en-US", {
     weekday: "long",
@@ -47,9 +71,11 @@ const Index = () => {
     hour12: false,
   });
 
-  // Fetch notification count
+  // Fetch notification count and overview stats
   useEffect(() => {
-    const targetDate = '2025-10-05';
+    const targetDate = format(selectedDate, 'yyyy-MM-dd');
+    
+    // Fetch notification count
     fetch(`/api/events?date=${targetDate}`)
       .then(res => res.json())
       .then(data => {
@@ -58,12 +84,36 @@ const Index = () => {
       .catch(err => {
         console.error('Error fetching notification count:', err);
       });
-  }, []);
+    
+    // Fetch overview statistics (uses cached impact data if available)
+    fetch(`/api/overview-stats?date=${targetDate}`)
+      .then(res => res.json())
+      .then(data => {
+        console.log('Overview stats:', data);
+        setOverviewStats({
+          disruptedFlightsPercent: data.disruptedFlightsPercent ?? null,
+          delayedFlightsPercent: data.delayedFlightsPercent ?? null,
+          passengersImpactedPercent: data.passengersImpactedPercent ?? null,
+          paxToBeRecovered: data.paxToBeRecovered ?? null,
+          paxRecovered: data.paxRecovered ?? null
+        });
+      })
+      .catch(err => {
+        console.error('Error fetching overview stats:', err);
+        // Keep null values on error to show "--"
+      });
+  }, [selectedDate]);
 
   // Reset counts when switching view types
   useEffect(() => {
     setCurrentPage(1);
-  }, [viewType, selectedDate]);
+  }, [viewType, selectedDate, departureCountryFilter, arrivalCountryFilter]);
+
+  // Reset filters when date changes
+  useEffect(() => {
+    setDepartureCountryFilter('all');
+    setArrivalCountryFilter('all');
+  }, [selectedDate]);
 
   return (
     <div className="min-h-screen bg-background">
@@ -135,31 +185,31 @@ const Index = () => {
 
           <div className="grid grid-cols-5 gap-8 justify-items-center">
             <CircularProgress
-              percentage={2}
+              percentage={overviewStats.disruptedFlightsPercent}
               label="of flights"
               sublabel="DISRUPTED FLIGHTS"
               color="destructive"
             />
             <CircularProgress
-              percentage={2}
+              percentage={overviewStats.delayedFlightsPercent}
               label="of flights"
               sublabel="DELAYED"
               color="warning"
             />
             <CircularProgress
-              percentage={2}
+              percentage={overviewStats.passengersImpactedPercent}
               label="of pax"
               sublabel="PASSENGERS IMPACTED"
               color="destructive"
             />
             <CircularProgress
-              percentage={36}
+              percentage={overviewStats.paxToBeRecovered}
               label="pax to be recovered"
               sublabel="PAX TO BE RECOVERED"
               color="warning"
             />
             <CircularProgress
-              percentage={70}
+              percentage={overviewStats.paxRecovered}
               label="pax recovered"
               sublabel="PAX RECOVERED"
               color="success"
@@ -168,7 +218,7 @@ const Index = () => {
         </div>
 
         {/* Table Controls */}
-        <div className="mb-4 flex items-center gap-3">
+        <div className="mb-4 flex items-center gap-3 flex-wrap">
           <Select value={viewType} onValueChange={(value) => setViewType(value as 'flights' | 'events')}>
             <SelectTrigger className="w-32">
               <SelectValue />
@@ -196,6 +246,34 @@ const Index = () => {
               />
             </PopoverContent>
           </Popover>
+
+          {viewType === 'flights' && (
+            <>
+              <Select value={departureCountryFilter} onValueChange={(value) => { setDepartureCountryFilter(value); setCurrentPage(1); }}>
+                <SelectTrigger className="w-48">
+                  <SelectValue placeholder="Departure Country" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Departure Countries</SelectItem>
+                  {availableDepartureCountries.map(country => (
+                    <SelectItem key={country} value={country}>{country}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select value={arrivalCountryFilter} onValueChange={(value) => { setArrivalCountryFilter(value); setCurrentPage(1); }}>
+                <SelectTrigger className="w-48">
+                  <SelectValue placeholder="Arrival Country" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Arrival Countries</SelectItem>
+                  {availableArrivalCountries.map(country => (
+                    <SelectItem key={country} value={country}>{country}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </>
+          )}
           
           <span className="text-sm text-muted-foreground">Show</span>
           <Select value={pageSize.toString()} onValueChange={(value) => { setPageSize(Number(value)); setCurrentPage(1); }}>
@@ -226,6 +304,9 @@ const Index = () => {
             onCountChange={setFlightCount}
             pageSize={pageSize}
             currentPage={currentPage}
+            departureCountryFilter={departureCountryFilter}
+            arrivalCountryFilter={arrivalCountryFilter}
+            onCountriesChange={handleCountriesChange}
           />
         ) : (
           <EventsTable 
@@ -280,7 +361,7 @@ const Index = () => {
       </main>
 
       {/* Notification Center */}
-      <NotificationCenter open={notificationOpen} onOpenChange={setNotificationOpen} />
+      <NotificationCenter open={notificationOpen} onOpenChange={setNotificationOpen} selectedDate={selectedDate} />
     </div>
   );
 };
