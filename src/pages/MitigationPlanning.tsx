@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import React from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, AlertTriangle, MapPin, Clock, Users as UsersIcon, Target, CheckCircle2, AlertCircle, TrendingUp, Sparkles, X, Calendar, Plane, Loader2 } from "lucide-react";
+import { OpsAdvisorChat } from "@/components/OpsAdvisorChat";
 import playButtonIcon from "@/assets/images/play-button.png";
 import correctGreenCircleIcon from "@/assets/images/correct-green-circle.png";
 import { Button } from "@/components/ui/button";
@@ -72,6 +73,7 @@ interface Event {
 const MitigationPlanning = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [opsAdvisorOpen, setOpsAdvisorOpen] = useState(false);
   const [editingScenario, setEditingScenario] = useState<string | null>(null);
   const [mitigationData, setMitigationData] = useState<Record<string, MitigationResponse>>({});
   const [loadingMitigation, setLoadingMitigation] = useState<Record<string, boolean>>({});
@@ -500,9 +502,17 @@ const MitigationPlanning = () => {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <Button variant="default" className="gap-2">
+            <Button variant="default" className="gap-2 bg-blue-600 hover:bg-blue-700">
               <Sparkles className="h-4 w-4" />
-              Garv
+              Garv Agent
+            </Button>
+            <Button 
+              variant="default" 
+              className="gap-2 bg-blue-600 hover:bg-blue-700"
+              onClick={() => setOpsAdvisorOpen(true)}
+            >
+              <UsersIcon className="h-4 w-4" />
+              Ops Advisor
             </Button>
             <div className="flex items-center gap-3 border-l border-border pl-4">
               <div className="text-right">
@@ -1222,7 +1232,20 @@ const MitigationPlanning = () => {
                 <div className="flex items-center gap-2 mb-4">
                   <AlertTriangle className="h-5 w-5 text-warning" />
                   <h3 className="font-bold text-foreground">Detailed Impact Analysis</h3>
-                  <Badge variant="secondary" className="ml-auto">Probability: 90%</Badge>
+                  {event && (
+                    <Badge variant="secondary" className="ml-auto">
+                      Probability: {(() => {
+                        // Calculate probability based on notification type
+                        const probabilities: Record<string, number> = {
+                          'weather': 85,
+                          'security': 95,
+                          'maintenance': 78,
+                          'operational': 88
+                        };
+                        return probabilities[event.notification_type?.toLowerCase() || 'operational'] || 80;
+                      })()}%
+                    </Badge>
+                  )}
                   <Button variant="ghost" size="sm" className="text-xs">
                     Collapse
                   </Button>
@@ -1234,28 +1257,46 @@ const MitigationPlanning = () => {
                     <MapPin className="h-4 w-4 text-muted-foreground mt-0.5" />
                     <div>
                       <span className="text-muted-foreground">Location:</span>
-                      <span className="text-foreground ml-1">Paris CDG Hub — Terminals 2E & 2F</span>
+                      <span className="text-foreground ml-1">
+                        {event?.impacted_area || impact?.summary?.impacted_area || 'N/A'}
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2 text-sm">
                     <Clock className="h-4 w-4 text-muted-foreground mt-0.5" />
                     <div>
                       <span className="text-muted-foreground">Duration:</span>
-                      <span className="text-foreground ml-1">Active for the next 9-12 hours</span>
+                      <span className="text-foreground ml-1">
+                        {event?.expected_duration || impact?.summary?.expected_duration || 'TBD'}
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2 text-sm">
                     <AlertTriangle className="h-4 w-4 text-muted-foreground mt-0.5" />
                     <div>
                       <span className="text-muted-foreground">Impact:</span>
-                      <span className="text-foreground ml-1">Severe Thunderstorm System</span>
+                      <span className="text-foreground ml-1">
+                        {event?.notification_type || impact?.summary?.notification_type || 'N/A'}
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2 text-sm">
                     <Target className="h-4 w-4 text-muted-foreground mt-0.5" />
                     <div>
                       <span className="text-muted-foreground">Probability:</span>
-                      <span className="text-foreground ml-1">90% Occurrence Likelihood</span>
+                      <span className="text-foreground ml-1">
+                        {(() => {
+                          if (!event) return 'N/A';
+                          const probabilities: Record<string, number> = {
+                            'weather': 85,
+                            'security': 95,
+                            'maintenance': 78,
+                            'operational': 88
+                          };
+                          const prob = probabilities[event.notification_type?.toLowerCase() || 'operational'] || 80;
+                          return `${prob}% Occurrence Likelihood`;
+                        })()}
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2 text-sm">
@@ -1263,20 +1304,20 @@ const MitigationPlanning = () => {
                     <div>
                       <span className="text-muted-foreground">Passengers Affected:</span>
                       <span className="text-foreground ml-1">
-                        {impact ? `${impact.impact.passengers_at_risk.toLocaleString()} across ${impact.impact.flights_at_risk} flights` : '1,250+ across 8 CDG flights'}
+                        {impact ? `${impact.impact.passengers_at_risk.toLocaleString()} across ${impact.impact.flights_at_risk} flights` : 'N/A'}
                       </span>
                     </div>
                   </div>
                 </div>
               </Card>
 
-              {/* Weather Forecast */}
+              {/* Weather Forecast / Event Description */}
               <Card className="p-6">
-                <h3 className="font-bold text-foreground mb-4">Weather Forecast</h3>
+                <h3 className="font-bold text-foreground mb-4">
+                  {event?.notification_type === 'weather' ? 'Weather Forecast' : 'Event Description'}
+                </h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Severe thunderstorms over the Paris CDG corridor with intense lightning, torrential rain, and 45-55 mph crosswinds. 
-                  Ground operations are intermittently suspended with visibility dropping below 1 km. Expect cascading misconnections 
-                  and overnight accommodation demand as the storm band persists through the evening wave.
+                  {event?.description || impact?.summary?.notification_type || 'No description available.'}
                 </p>
               </Card>
             </div>
@@ -1317,6 +1358,9 @@ const MitigationPlanning = () => {
           </TabsContent>
         </Tabs>
       </main>
+      
+      {/* Ops Advisor Chat */}
+      <OpsAdvisorChat open={opsAdvisorOpen} onOpenChange={setOpsAdvisorOpen} />
     </div>
   );
 };

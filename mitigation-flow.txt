@@ -1,0 +1,39 @@
+
+
+┌─────────────────────────────────────────────────────────┐
+│         Mitigation Recommendation Flow                  │
+└────────────────────┬────────────────────────────────────┘
+                     │
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│         POST /api/mitigate                              │
+│         (Check existing mitigations)                    │
+└────────────────────┬────────────────────────────────────┘
+                     │
+        ┌────────────┴────────────┐
+        │                         │
+        ▼                         ▼
+┌──────────────┐         ┌──────────────────────────────┐
+│ Mitigations  │         │ Call Agent: mitigate task    │
+│ found in     │         │ → Analyzes impact            │
+│ table        │         │ → Generates strategies       │
+└──────┬───────┘         │ → Returns JSON with          │
+       │                 │   recommended strategies     │
+       │                 └──────────────┬───────────────┘
+       │                                │
+       │                                ▼
+       │                    ┌──────────────────────────────┐
+       │                    │ INSERT INTO mc.amadeus.      │
+       │                    │ mitigation                   │
+       │                    │ (Store strategies with       │
+       │                    │  recommended flag)           │
+       │                    └──────────────┬───────────────┘
+       │                                   │
+       └───────────────────┬───────────────┘
+                           │
+                           ▼
+            ┌──────────────────────────────┐
+            │ Filter & Return Only         │
+            │ Recommended Strategies       │
+            │ (recommended = true)         │
+            └──────────────────────────────┘

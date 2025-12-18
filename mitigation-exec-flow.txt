@@ -1,0 +1,40 @@
+
+
+┌─────────────────────────────────────────────────────────┐
+│              Mitigation Execution Flow                  │
+└────────────────────┬────────────────────────────────────┘
+                     │
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│         POST /api/execute-mitigation                    │
+│         (Express Backend)                               │
+└────────────────────┬────────────────────────────────────┘
+                     │
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│         MCP Server (Port 8001)                          │
+│         POST /api/execute/{strategy}                    │
+│                                                         │
+│         Strategies:                                     │
+│         - accommodation                                 │
+│         - diversion                                     │
+│         - mass_rebooking                                │
+│         - passenger_standby                             │
+│         - smart_re_routing                              │
+│         - strategic_compensation                        │
+└────────────────────┬────────────────────────────────────┘
+                     │
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│         Databricks SQL Warehouse                        │
+│         UPDATE mc.amadeus.mitigation                    │
+│                                                         │
+│         SET status = 'EXECUTED'                         │
+│         SET executed_by = 'MPC_XXX'                     │
+│         SET executed_at = CURRENT_TIMESTAMP()           │
+└────────────────────┬────────────────────────────────────┘
+                     │
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│         Return Success                                  │
+└─────────────────────────────────────────────────────────┘

@@ -4,6 +4,7 @@ import { CircularProgress } from "@/components/CircularProgress";
 import { FlightTable } from "@/components/FlightTable";
 import { EventsTable } from "@/components/EventsTable";
 import { NotificationCenter } from "@/components/NotificationCenter";
+import { OpsAdvisorChat } from "@/components/OpsAdvisorChat";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Calendar } from "@/components/ui/calendar";
@@ -26,6 +27,7 @@ import {
 
 const Index = () => {
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [opsAdvisorOpen, setOpsAdvisorOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date('2025-10-05')); // Default to date with data
   const [viewType, setViewType] = useState<'flights' | 'events'>('flights');
   const [notificationCount, setNotificationCount] = useState(0);
@@ -132,14 +134,22 @@ const Index = () => {
           <div className="flex items-center gap-6">
             <Button 
               variant="default" 
-              className="gap-2"
+              className="gap-2 bg-blue-600 hover:bg-blue-700"
               onClick={() => setNotificationOpen(true)}
             >
               <Users className="h-4 w-4" />
-              Garv
+              Garv Agent
               <Badge variant="destructive" className="ml-1 h-5 w-5 rounded-full p-0 flex items-center justify-center">
                 {notificationCount}
               </Badge>
+            </Button>
+            <Button 
+              variant="default" 
+              className="gap-2 bg-blue-600 hover:bg-blue-700"
+              onClick={() => setOpsAdvisorOpen(true)}
+            >
+              <Users className="h-4 w-4" />
+              Ops Advisor
             </Button>
 
             <div className="text-right border-l border-border pl-6">
@@ -362,6 +372,9 @@ const Index = () => {
 
       {/* Notification Center */}
       <NotificationCenter open={notificationOpen} onOpenChange={setNotificationOpen} selectedDate={selectedDate} />
+      
+      {/* Ops Advisor Chat */}
+      <OpsAdvisorChat open={opsAdvisorOpen} onOpenChange={setOpsAdvisorOpen} />
     </div>
   );
 };
