@@ -1,0 +1,100 @@
+# Genie Space Configuration
+# Define your tables, questions, and SQL examples here
+
+genie_space:
+  display_name: "AMADEUS-AIROPS-GENIE"
+  description: "AI-powered flight operations data analysis workspace"
+  warehouse_id: "148ccb90800933a1"
+  
+  # Tables to include in the Genie space
+  tables:
+    - "mc.amadeus.airports"
+    - "mc.amadeus.events"
+    - "mc.amadeus.flights"
+   
+  # Sample questions users might ask
+  sample_questions:
+    - "How many flights are scheduled for today?"
+    - "What are the top 10 busiest airports by flight count?"
+    - "Show me flights with delays greater than 30 minutes"
+    - "What is the average delay time by airline?"
+    - "Which routes have the most cancellations?"
+    - "Show me events affecting flights today"
+    - "What is the on-time performance by airport?"
+  
+  # SQL instruction examples to guide Genie
+  sql_instructions:
+    - title: "Flights by Date"
+      content: |
+        SELECT 
+          flight_date,
+          COUNT(*) as flight_count,
+          COUNT(CASE WHEN flight_status = 'landed' THEN 1 END) as landed_count,
+          COUNT(CASE WHEN flight_status = 'cancelled' THEN 1 END) as cancelled_count
+        FROM mc.amadeus.flights
+        GROUP BY flight_date
+        ORDER BY flight_date DESC
+        LIMIT 30
+    
+    - title: "Top Airports by Flight Volume"
+      content: |
+        SELECT 
+          departure_iata as airport_code,
+          departure_airport as airport_name,
+          COUNT(*) as departure_count
+        FROM mc.amadeus.flights
+        WHERE departure_iata IS NOT NULL
+        GROUP BY departure_iata, departure_airport
+        ORDER BY departure_count DESC
+        LIMIT 10
+    
+    - title: "Flight Delays Analysis"
+      content: |
+        SELECT 
+          airline_name,
+          AVG(departure_delay) as avg_departure_delay,
+          AVG(arrival_delay) as avg_arrival_delay,
+          COUNT(*) as total_flights
+        FROM mc.amadeus.flights
+        WHERE airline_name IS NOT NULL
+        GROUP BY airline_name
+        HAVING COUNT(*) > 10
+        ORDER BY avg_departure_delay DESC
+    
+    - title: "Events Affecting Flights"
+      content: |
+        SELECT 
+          e.event_date,
+          e.event_description,
+          e.event_impacted_area,
+          COUNT(f.flight_number) as affected_flights
+        FROM mc.amadeus.events e
+        LEFT JOIN mc.amadeus.flights f 
+          ON e.event_date = f.flight_date
+          AND e.event_impacted_area LIKE CONCAT('%', f.departure_city, '%')
+        GROUP BY e.event_date, e.event_description, e.event_impacted_area
+        ORDER BY e.event_date DESC
+
+  # Text instructions for Genie
+  instructions: |
+    This Genie space contains Amadeus flight operations data for analyzing airline performance.
+    
+    Key things to know:
+    - Flight data includes scheduled and actual departure/arrival times
+    - Delay times are in minutes (negative values indicate early arrivals)
+    - Flight statuses include: scheduled, active, landed, cancelled, incident
+    - Events table contains operational disruptions and their impacts
+    - Airport data includes IATA and ICAO codes, city, and country information
+    - Data covers flights from October 2025
+    
+    Common metrics:
+    - On-time performance: Percentage of flights with delay <= 0
+    - Average delay: AVG of departure_delay or arrival_delay
+    - Flight count: COUNT(*) grouped by date, airline, or route
+    - Cancellation rate: COUNT(cancelled) / COUNT(*) * 100
+    
+    Table relationships:
+    - flights.departure_iata / arrival_iata can join with airports.iata_code
+    - events.event_date can join with flights.flight_date
+    - events.event_impacted_area contains airport codes or city names
+

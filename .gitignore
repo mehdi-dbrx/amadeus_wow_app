@@ -16,7 +16,6 @@ dist-ssr
 app.yaml
 app.aws.yaml
 app.azure.yaml
-helpers/genie/genie-tables.yaml
 
 # Editor directories and files
 .vscode/*
