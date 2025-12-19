@@ -1,0 +1,78 @@
+# Genie Space Configuration
+# Define your tables, questions, and SQL examples here
+
+genie_space:
+  display_name: "Amadeus Data Analysis - Genie AI/BI"
+  description: "AI-powered data analysis workspace"
+  warehouse_id: "YOUR_WAREHOUSE_ID"  # Replace with your warehouse ID
+  
+  # Tables to include in the Genie space
+  tables:
+    - "YOUR_CATALOG.YOUR_SCHEMA.table1"
+    - "YOUR_CATALOG.YOUR_SCHEMA.table2"
+    - "YOUR_CATALOG.YOUR_SCHEMA.table3"
+   
+  # Sample questions users might ask
+  sample_questions:
+    - "What is the total revenue for this quarter?"
+    - "Show me top 10 customers by spend"
+    - "What are the trends in product sales?"
+    - "Which regions have the highest growth?"
+    - "What is the average order value?"
+  
+  # SQL instruction examples to guide Genie
+  sql_instructions:
+    - title: "Calculate Total Revenue"
+      content: |
+        SELECT 
+          SUM(revenue) as total_revenue,
+          DATE_TRUNC('month', order_date) as month
+        FROM YOUR_CATALOG.YOUR_SCHEMA.sales
+        GROUP BY month
+        ORDER BY month DESC
+    
+    - title: "Top Customers by Spend"
+      content: |
+        SELECT 
+          customer_id,
+          customer_name,
+          SUM(order_total) as total_spend
+        FROM YOUR_CATALOG.YOUR_SCHEMA.orders o
+        JOIN YOUR_CATALOG.YOUR_SCHEMA.customers c ON o.customer_id = c.id
+        GROUP BY customer_id, customer_name
+        ORDER BY total_spend DESC
+        LIMIT 10
+    
+    - title: "Monthly Growth Rate"
+      content: |
+        WITH monthly_sales AS (
+          SELECT 
+            DATE_TRUNC('month', sale_date) as month,
+            SUM(amount) as total_sales
+          FROM YOUR_CATALOG.YOUR_SCHEMA.sales
+          GROUP BY month
+        )
+        SELECT 
+          month,
+          total_sales,
+          LAG(total_sales) OVER (ORDER BY month) as prev_month_sales,
+          ((total_sales - LAG(total_sales) OVER (ORDER BY month)) / 
+           LAG(total_sales) OVER (ORDER BY month)) * 100 as growth_pct
+        FROM monthly_sales
+        ORDER BY month DESC
+
+  # Text instructions for Genie
+  instructions: |
+    This Genie space contains data for analyzing business performance.
+    
+    Key things to know:
+    - Revenue data is updated daily at midnight UTC
+    - Customer data includes both B2B and B2C segments
+    - All monetary values are in USD
+    - Historical data goes back 2 years
+    
+    Common metrics:
+    - Total Revenue: SUM of all order totals
+    - Customer Count: COUNT DISTINCT of customer_id
+    - Average Order Value (AOV): Total Revenue / Number of Orders
+
